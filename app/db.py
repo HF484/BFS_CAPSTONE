@@ -67,6 +67,19 @@ CREATE TABLE IF NOT EXISTS policies (
     keywords TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS intake_results (
+    case_id TEXT PRIMARY KEY,
+    allegation_category TEXT,
+    facts_json TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    unknown_fields_json TEXT NOT NULL,
+    validation_flags_json TEXT NOT NULL,
+    differences_json TEXT NOT NULL,
+    model TEXT NOT NULL,
+    backend TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS reviews (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_id TEXT NOT NULL,

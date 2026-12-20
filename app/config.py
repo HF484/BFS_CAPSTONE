@@ -29,6 +29,16 @@ def get_db_path() -> str:
     return os.environ.get("FINTRUST_DB_PATH", DEFAULT_DB_PATH)
 
 
+def get_policy_search_method() -> str:
+    """'rag' (default) or 'keyword' when explicitly configured."""
+    return os.environ.get("POLICY_SEARCH_METHOD", "rag").strip().lower()
+
+
+def get_rag_threshold() -> float:
+    """Cosine-similarity floor for RAG policy retrieval."""
+    return float(os.environ.get("POLICY_RAG_THRESHOLD", "0.6"))
+
+
 def load_tokens() -> dict[str, TokenRecord]:
     raw = os.environ.get("FINTRUST_TOKENS", "")
     if not raw:

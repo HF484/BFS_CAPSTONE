@@ -103,3 +103,32 @@ class ReviewOut(BaseModel):
     analyst_id: str
     reviewed_at: str
     status: CaseStatus
+
+
+class IntakeFacts(BaseModel):
+    amount: float | None = None
+    currency: str | None = None
+    merchant: str | None = None
+    transaction_id: str | None = None
+    location: str | None = None
+    channel: str | None = None
+    incident_time: str | None = None
+
+
+class FieldDiff(BaseModel):
+    field: str
+    case_value: str | None
+    extracted_value: str | None
+
+
+class IntakeRecord(BaseModel):
+    case_id: str
+    allegation_category: AllegationType | None
+    facts: IntakeFacts
+    summary: str
+    unknown_fields: list[str]
+    validation_flags: list[str]
+    differences: list[FieldDiff]
+    model: str
+    backend: str
+    created_at: str

@@ -262,7 +262,9 @@ def test_no_matching_policy_is_missing_not_invented(client):
     pol = _check(report, "governing banking policy")
     assert pol["verdict"] == "MISSING"
     assert pol["policy"] is None
-    assert pol["evidence"] is None
+    # Nothing was invented; only retrieval metadata is reported.
+    assert "doc_id" not in pol["evidence"]
+    assert pol["evidence"]["retrieval_method"] == "keyword"
 
 
 def test_duplicate_allegation_checks_second_txn(client):

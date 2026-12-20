@@ -22,6 +22,9 @@ ANALYST = {"Authorization": "Bearer analyst-token-001"}
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("FINTRUST_DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setenv("FINTRUST_TOKENS", json.dumps(TOKENS))
+    # Offline-safe defaults; specific tests override as needed.
+    monkeypatch.setenv("POLICY_SEARCH_METHOD", "keyword")
+    monkeypatch.setenv("GENAI_BACKEND", "fake")
     return tmp_path / "test.db"
 
 
