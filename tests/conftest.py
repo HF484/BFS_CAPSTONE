@@ -22,6 +22,18 @@ ANALYST = {"Authorization": "Bearer analyst-token-001"}
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("FINTRUST_DB_PATH", str(tmp_path / "test.db"))
     monkeypatch.setenv("FINTRUST_TOKENS", json.dumps(TOKENS))
+    # Offline-safe defaults; specific tests override as needed.
+    monkeypatch.setenv("POLICY_SEARCH_METHOD", "keyword")
+    monkeypatch.setenv("GENAI_BACKEND", "fake")
+    # Tests must never reach real Gemini: credentials/model names loaded
+    # from a local .env (config.load_dotenv runs at app import) are
+    # stripped for the duration of each test.
+    for var in (
+        "GEMINI_API_KEY", "GOOGLE_API_KEY", "GENAI_TEXT_MODEL",
+        "GENAI_EMBED_MODEL", "GOOGLE_GENAI_USE_VERTEXAI",
+        "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION",
+    ):
+        monkeypatch.delenv(var, raising=False)
     return tmp_path / "test.db"
 
 

@@ -14,11 +14,12 @@ from app.schemas import (
     AuditEventOut,
     CaseCreate,
     CaseOut,
+    IntakeRecord,
     ReconciliationReport,
     ReviewCreate,
     ReviewOut,
 )
-from app.services import audit, cases, reconciliation, seed
+from app.services import audit, cases, intake, reconciliation, seed
 
 
 @asynccontextmanager
@@ -56,6 +57,34 @@ def get_reconciliation(case_id: str, actor: Actor = Depends(require_analyst)):
         except cases.CaseNotFoundError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "case not found")
         return reconciliation.reconcile(conn, actor, row)
+
+
+@app.post("/cases/{case_id}/intake", response_model=IntakeRecord)
+def post_intake(case_id: str, actor: Actor = Depends(require_analyst)):
+    with connect() as conn:
+        try:
+            row = cases.fetch_case(conn, case_id)
+        except cases.CaseNotFoundError:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "case not found")
+        try:
+            return intake.run_intake(conn, actor, row)
+        except intake.IntakeModelUnavailable as exc:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, str(exc))
+        except intake.IntakeInvalidOutput as exc:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc))
+
+
+@app.get("/cases/{case_id}/intake", response_model=IntakeRecord)
+def get_intake(case_id: str, _: Actor = Depends(require_analyst)):
+    with connect() as conn:
+        try:
+            cases.fetch_case(conn, case_id)
+        except cases.CaseNotFoundError:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "case not found")
+        record = intake.get_intake(conn, case_id)
+        if record is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "no intake result")
+        return record
 
 
 @app.get("/cases/{case_id}/audit", response_model=list[AuditEventOut])

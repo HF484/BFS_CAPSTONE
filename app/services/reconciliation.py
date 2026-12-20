@@ -27,12 +27,15 @@ from app.schemas import (
 )
 from app.services import audit
 
-_DEFAULT_TOOLS = (
-    TransactionEvidenceTool(),
-    DeviceEvidenceTool(),
-    CustomerHistoryTool(),
-    PolicyLookupTool(),
-)
+def _default_tools() -> tuple[EvidenceTool, ...]:
+    """Built per call so POLICY_SEARCH_METHOD / GENAI_BACKEND env changes
+    take effect without restarting."""
+    return (
+        TransactionEvidenceTool(),
+        DeviceEvidenceTool(),
+        CustomerHistoryTool(),
+        PolicyLookupTool(),
+    )
 
 
 class EvidenceRegistry:
@@ -40,7 +43,7 @@ class EvidenceRegistry:
     agent framework) can swap a tool for a stub to simulate an outage."""
 
     def __init__(self, tools: tuple[EvidenceTool, ...] | None = None) -> None:
-        tools = tools or _DEFAULT_TOOLS
+        tools = tools or _default_tools()
         self._tools = {t.name: t for t in tools}
 
     def get(self, name: str) -> EvidenceTool:
@@ -92,13 +95,17 @@ def reconcile(
         tool = registry.get(name)
         result = _fetch(conn, tool, case, tool.fetch)
         fetched[name] = result
+        detail = {
+            "tool": name,
+            "status": str(result.status),
+            "source_ids": result.source_ids,
+        }
+        if result.data:
+            for key in ("retrieval_method", "score", "top_score"):
+                if key in result.data:
+                    detail[key] = result.data[key]
         audit.record_event(
-            conn,
-            case["case_id"],
-            actor,
-            "evidence_accessed",
-            {"tool": name, "status": str(result.status),
-             "source_ids": result.source_ids},
+            conn, case["case_id"], actor, "evidence_accessed", detail
         )
 
     txn = fetched["transaction"]

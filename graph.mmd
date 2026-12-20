@@ -3,13 +3,24 @@ flowchart TD
         A[POST /cases] --> B[Case created<br/>status: OPEN]
     end
 
+    subgraph GenAI["GenAI layer (GENAI_BACKEND: gemini | fake)"]
+        M[Model interface<br/>generate + embed<br/>timeout + retries -> UNAVAILABLE]
+        I2[POST /cases/{id}/intake<br/>strict JSON extraction<br/>unknowns never guessed<br/>injection text = data only]
+        RAG[Policy RAG<br/>cosine similarity<br/>abstain below threshold]
+    end
+
+    B --> I2
+    I2 -.-> M
+    RAG -.-> M
+
     subgraph Analyst
         B --> C[GET /cases/{id}/reconciliation]
         C --> D{Evidence tools<br/>read-only}
         D --> T[Transaction source]
         D --> V[Device source]
         D --> H[Customer history source]
-        D --> P[Banking policy source]
+        D --> P[Banking policy source<br/>keyword or RAG via POLICY_SEARCH_METHOD]
+        P -.-> RAG
         T --> E[Reconciliation report<br/>SUPPORTS / CONTRADICTS / INFORMATIONAL /<br/>MISSING / UNAVAILABLE / NOT_APPLICABLE<br/>+ location_mismatch flag]
         V --> E
         H --> E
@@ -22,10 +33,11 @@ flowchart TD
 
     subgraph Audit["Append-only audit trail (UPDATE/DELETE blocked by triggers)"]
         J1[case_created]
-        J2[evidence_accessed]
+        J2[evidence_accessed<br/>+ retrieval method/score]
         J3[reconciliation_run]
         J4[submitted_for_review]
         J5[reviewed]
+        J6[intake_run / intake_failed]
     end
 
     B -.-> J1
@@ -33,3 +45,4 @@ flowchart TD
     E -.-> J3
     G -.-> J4
     I -.-> J5
+    I2 -.-> J6
