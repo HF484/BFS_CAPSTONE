@@ -12,10 +12,65 @@ import time
 from app.genai.base import EmbedResult, ModelResult, ModelStatus
 
 
+# Structured gRPC/ErrorInfo reason codes meaning the backend service is
+# switched off for the caller (org policy or API not enabled).
+_DISABLED_SERVICE_REASONS = {
+    "SERVICE_DISABLED",
+    "SERVICE_DISABLED_INVALID",
+    "RESOURCE_USAGE_RESTRICTION_VIOLATED",
+    "CONSUMER_SUSPENDED",
+}
+
+
+def _error_code(exc: BaseException) -> int | None:
+    for attr in ("code", "status_code"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int):
+            return value
+    response = getattr(exc, "response", None)
+    code = getattr(response, "status_code", None)
+    return code if isinstance(code, int) else None
+
+
+def _error_reasons(exc: BaseException) -> set[str]:
+    """Machine-readable ErrorInfo reason codes from structured details.
+    These are fixed enum values, not free-text messages."""
+    details = getattr(exc, "details", None)
+    inner = details.get("error", details) if isinstance(details, dict) else {}
+    reasons = set()
+    if isinstance(inner, dict):
+        for entry in inner.get("details") or []:
+            if isinstance(entry, dict) and entry.get("reason"):
+                reasons.add(str(entry["reason"]).upper())
+    return reasons
+
+
+def _error_category(code: int | None, status: str, reasons: set[str]) -> str:
+    if reasons & _DISABLED_SERVICE_REASONS:
+        return "disabled_service"
+    if code == 403 or status == "PERMISSION_DENIED":
+        return "permission"
+    if code == 401 or status == "UNAUTHENTICATED":
+        return "authentication"
+    if code == 429 or status == "RESOURCE_EXHAUSTED":
+        return "quota"
+    if code == 404 or status == "NOT_FOUND":
+        return "model_not_found"
+    if code == 400 or status == "INVALID_ARGUMENT":
+        return "invalid_request"
+    return "provider_error"
+
+
 def _safe_error(exc: BaseException) -> str:
-    """Fixed safe message + exception type only -- raw provider error
-    text is never returned or logged (it could contain credentials)."""
-    return f"provider call failed ({type(exc).__name__})"
+    """Fixed message + HTTP code + safe category + exception type.
+    Raw provider error text is never included -- it could leak
+    credentials or internal detail."""
+    code = _error_code(exc)
+    status = str(getattr(exc, "status", "") or "").upper()
+    category = _error_category(code, status, _error_reasons(exc))
+    parts = ([f"http {code}"] if code is not None else [])
+    parts += [category, type(exc).__name__]
+    return "provider call failed (" + ", ".join(parts) + ")"
 
 
 class GeminiGenAIModel:

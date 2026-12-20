@@ -205,6 +205,32 @@ def test_factory_fails_clearly_without_backend(monkeypatch):
         raise AssertionError("expected ModelConfigError")
 
 
+def test_pytest_never_uses_real_gemini_settings(env):
+    """Hard guarantee: the test session cannot reach real Gemini even if
+    a developer's .env holds live credentials."""
+    import os
+
+    assert os.environ["GENAI_BACKEND"] == "fake"
+    for var in (
+        "GEMINI_API_KEY", "GOOGLE_API_KEY", "GENAI_TEXT_MODEL",
+        "GENAI_EMBED_MODEL", "GOOGLE_GENAI_USE_VERTEXAI",
+        "GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_LOCATION",
+    ):
+        assert var not in os.environ
+
+
+def test_check_model_loads_dotenv(tmp_path, monkeypatch):
+    """The script loads .env like the app does -- GENAI_BACKEND read
+    from a local .env file, not just the process environment."""
+    (tmp_path / ".env").write_text("GENAI_BACKEND=fake\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GENAI_BACKEND", raising=False)
+
+    import scripts.check_model as check_model
+
+    assert check_model.main() == 0
+
+
 def test_intake_audit_has_no_secret_material(client):
     client.post("/cases/BFS-FRD-1001/intake", headers=ANALYST)
     events = client.get("/cases/BFS-FRD-1001/audit", headers=ANALYST).json()

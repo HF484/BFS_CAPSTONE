@@ -330,14 +330,41 @@ def test_safe_error_never_leaks_provider_text():
     from app.genai.gemini import _safe_error
 
     secret = "AIzaSySECRETKEY123"
-    err = _safe_error(
-        RuntimeError(f"401 Unauthorized api_key={secret} "
-                     "https://generativelanguage.googleapis.com?key=abc")
-    )
+    exc = RuntimeError(f"401 Unauthorized api_key={secret} "
+                       "https://generativelanguage.googleapis.com?key=abc")
+    exc.code = 401
+    err = _safe_error(exc)
     assert secret not in err
     assert "generativelanguage" not in err
-    assert "401" not in err
-    assert err == "provider call failed (RuntimeError)"
+    assert "Unauthorized" not in err
+    assert err == "provider call failed (http 401, authentication, RuntimeError)"
+
+
+def test_safe_error_categories():
+    """HTTP code and a safe category are reported; raw text never is."""
+    from app.genai.gemini import _safe_error
+
+    def make(code, status, reasons=None):
+        exc = RuntimeError("raw provider text api_key=SECRETKEY")
+        exc.code = code
+        exc.status = status
+        if reasons:
+            exc.details = {
+                "error": {"details": [{"reason": r} for r in reasons]}
+            }
+        return exc
+
+    # Org-policy / disabled API surface as a distinct category.
+    disabled = _safe_error(
+        make(403, "PERMISSION_DENIED", ["RESOURCE_USAGE_RESTRICTION_VIOLATED"])
+    )
+    assert "http 403" in disabled and "disabled_service" in disabled
+    assert "permission" in _safe_error(make(403, "PERMISSION_DENIED"))
+    assert "authentication" in _safe_error(make(401, "UNAUTHENTICATED"))
+    assert "quota" in _safe_error(make(429, "RESOURCE_EXHAUSTED"))
+    assert "model_not_found" in _safe_error(make(404, "NOT_FOUND"))
+    assert "provider_error" in _safe_error(RuntimeError("socket boom"))
+    assert "SECRETKEY" not in disabled
 
 
 def test_intake_audit_records_model_and_backend(client):
