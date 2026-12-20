@@ -57,6 +57,12 @@ class PolicyRetrievalError(RuntimeError):
     """The embedding model could not be reached for RAG retrieval."""
 
 
+# App-lifetime cache of policy chunk embeddings, keyed by
+# (embed model name, chunk id, policy version) so vectors are computed
+# once per (model, version) rather than once per case.
+_EMBED_CACHE: dict[tuple[str, str, str], list[float]] = {}
+
+
 class RAGPolicyProvider:
     """Embedding + cosine-similarity retrieval over the policy chunks.
 
@@ -71,7 +77,6 @@ class RAGPolicyProvider:
 
         self._factory = model_factory or get_model
         self.threshold = get_rag_threshold() if threshold is None else threshold
-        self._chunk_vectors: dict[str, list[float]] = {}
         self.top_score: float | None = None
 
     def search(self, conn: sqlite3.Connection, query: str) -> list[PolicyHit]:
@@ -84,22 +89,28 @@ class RAGPolicyProvider:
             return []
 
         model = self._factory()  # raises ModelConfigError when misconfigured
+        model_name = getattr(model, "embed_model", "unknown")
         query_vec = self._embed(model, [query], "query")[0]
+
         missing = [
-            r["chunk_id"]
-            for r in rows
-            if r["chunk_id"] not in self._chunk_vectors
+            r for r in rows
+            if (model_name, r["chunk_id"], r["version"]) not in _EMBED_CACHE
         ]
         if missing:
-            texts = [
-                f"{r['title']} {r['passage']}" for r in rows if r["chunk_id"] in missing
-            ]
+            texts = [f"{r['title']} {r['passage']}" for r in missing]
             vectors = self._embed(model, texts, "policy chunks")
-            self._chunk_vectors.update(dict(zip(missing, vectors)))
+            for r, v in zip(missing, vectors):
+                _EMBED_CACHE[(model_name, r["chunk_id"], r["version"])] = v
 
         scored = sorted(
             (
-                (_cosine(query_vec, self._chunk_vectors[r["chunk_id"]]), r)
+                (
+                    _cosine(
+                        query_vec,
+                        _EMBED_CACHE[(model_name, r["chunk_id"], r["version"])],
+                    ),
+                    r,
+                )
                 for r in rows
             ),
             key=lambda item: item[0],

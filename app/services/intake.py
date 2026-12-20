@@ -81,6 +81,9 @@ def _parse_json(text: str) -> tuple[dict[str, Any] | None, bool]:
     return None, False
 
 
+SUMMARY_NOTE = "AI-generated, verify against the complaint"
+
+
 def _normalized(text: str) -> str:
     # collapse digit-group separators so "45,000" -> "45000"
     return re.sub(r"(?<=\d),(?=\d)", "", text)
@@ -92,6 +95,21 @@ def _amount_in_text(amount: float, text: str) -> bool:
     return any(c in text or c in normalized for c in candidates)
 
 
+def _text_in_text(value: str, complaint: str) -> bool:
+    """Case-, whitespace- and punctuation-insensitive phrase containment."""
+    norm = " " + re.sub(r"[^a-z0-9]+", " ", complaint.lower()) + " "
+    needle = " " + re.sub(r"[^a-z0-9]+", " ", value.lower()).strip() + " "
+    return needle in norm
+
+
+def _next_version(conn: sqlite3.Connection, case_id: str) -> int:
+    row = conn.execute(
+        "SELECT MAX(version) FROM intake_results WHERE case_id = ?",
+        (case_id,),
+    ).fetchone()
+    return (row[0] or 0) + 1
+
+
 def run_intake(
     conn: sqlite3.Connection,
     actor: Actor,
@@ -100,6 +118,7 @@ def run_intake(
 ) -> IntakeRecord:
     case_id = case["case_id"]
     complaint = case["complaint_text"]
+    version = _next_version(conn, case_id)
 
     if model is None:
         try:
@@ -107,7 +126,8 @@ def run_intake(
         except ModelConfigError as exc:
             audit.record_event(
                 conn, case_id, actor, "intake_failed",
-                {"reason": "model_config_error"},
+                {"reason": "model_config_error",
+                 "intake_version": version},
             )
             conn.commit()
             raise IntakeModelUnavailable(str(exc))
@@ -121,7 +141,7 @@ def run_intake(
         audit.record_event(
             conn, case_id, actor, "intake_failed",
             {"reason": "model_unavailable", "model": result.model,
-             "backend": model.backend},
+             "backend": model.backend, "intake_version": version},
         )
         conn.commit()
         raise IntakeModelUnavailable("model unavailable")
@@ -143,16 +163,17 @@ def run_intake(
         audit.record_event(
             conn, case_id, actor, "intake_failed",
             {"reason": "invalid_output", "model": result.model,
-             "backend": model.backend},
+             "backend": model.backend, "intake_version": version},
         )
         conn.commit()
         raise IntakeInvalidOutput("model returned invalid JSON output")
 
     facts = extraction.model_dump()
 
-    # Grounding: an extracted amount or transaction ID that does not
-    # literally appear in the complaint text is demoted to unknown.
-    unknown: list[str] = []
+    # Grounding: extracted values that do not appear in the complaint
+    # text are demoted to unknown and flagged. Amounts are checked
+    # numerically; ids verbatim; names/locations case- and
+    # whitespace-insensitively.
     if facts["amount"] is not None and not _amount_in_text(facts["amount"], complaint):
         facts["amount"] = None
         flags.append("ungrounded_amount")
@@ -161,11 +182,18 @@ def run_intake(
     ):
         facts["transaction_id"] = None
         flags.append("ungrounded_transaction_id")
-    if facts["amount"] is None and "ungrounded_amount" in flags:
-        unknown.append("amount")
-    if facts["transaction_id"] is None and "ungrounded_transaction_id" in flags:
-        unknown.append("transaction_id")
-    unknown.extend(f for f in _FACT_FIELDS if facts[f] is None and f not in unknown)
+    if facts["merchant"] is not None and (
+        not _text_in_text(str(facts["merchant"]), complaint)
+    ):
+        facts["merchant"] = None
+        flags.append("ungrounded_merchant")
+    if facts["location"] is not None and (
+        not _text_in_text(str(facts["location"]), complaint)
+    ):
+        facts["location"] = None
+        flags.append("ungrounded_location")
+
+    unknown = [f for f in _FACT_FIELDS if facts[f] is None]
     if category is None:
         unknown.append("allegation_category")
 
@@ -175,9 +203,11 @@ def run_intake(
 
     record = IntakeRecord(
         case_id=case_id,
+        version=version,
         allegation_category=category,
         facts=IntakeFacts(**facts),
         summary=summary,
+        summary_note=SUMMARY_NOTE,
         unknown_fields=unknown,
         validation_flags=flags,
         differences=differences,
@@ -187,17 +217,19 @@ def run_intake(
     )
     conn.execute(
         """
-        INSERT OR REPLACE INTO intake_results
-            (case_id, allegation_category, facts_json, summary,
-             unknown_fields_json, validation_flags_json, differences_json,
-             model, backend, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO intake_results
+            (case_id, version, allegation_category, facts_json, summary,
+             summary_note, unknown_fields_json, validation_flags_json,
+             differences_json, model, backend, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             record.case_id,
+            record.version,
             str(category) if category else None,
             json.dumps(record.facts.model_dump()),
             record.summary,
+            record.summary_note,
             json.dumps(record.unknown_fields),
             json.dumps(record.validation_flags),
             json.dumps([d.model_dump() for d in record.differences]),
@@ -209,6 +241,7 @@ def run_intake(
     audit.record_event(
         conn, case_id, actor, "intake_run",
         {"model": record.model, "backend": record.backend,
+         "intake_version": record.version,
          "flags": record.validation_flags},
     )
     conn.commit()
@@ -247,15 +280,19 @@ def _differences(
 
 def get_intake(conn: sqlite3.Connection, case_id: str) -> IntakeRecord | None:
     row = conn.execute(
-        "SELECT * FROM intake_results WHERE case_id = ?", (case_id,)
+        "SELECT * FROM intake_results WHERE case_id = ? "
+        "ORDER BY version DESC LIMIT 1",
+        (case_id,),
     ).fetchone()
     if row is None:
         return None
     return IntakeRecord(
         case_id=row["case_id"],
+        version=row["version"],
         allegation_category=row["allegation_category"],
         facts=IntakeFacts(**json.loads(row["facts_json"])),
         summary=row["summary"],
+        summary_note=row["summary_note"],
         unknown_fields=json.loads(row["unknown_fields_json"]),
         validation_flags=json.loads(row["validation_flags_json"]),
         differences=[FieldDiff(**d) for d in json.loads(row["differences_json"])],

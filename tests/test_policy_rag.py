@@ -132,6 +132,67 @@ def test_keyword_method_reported(client, monkeypatch):
     assert check["policy"]["doc_id"] == "POL-UNAUTH-001"
 
 
+def test_policy_embeddings_cached_for_app_lifetime(db_conn):
+    """A fresh provider instance reuses cached chunk vectors: only the
+    query is embedded on subsequent reconciliations."""
+    from app.evidence.policy import _EMBED_CACHE, RAGPolicyProvider
+    from app.genai import FakeGenAIModel
+
+    _EMBED_CACHE.clear()
+
+    class CountingFake(FakeGenAIModel):
+        def __init__(self):
+            super().__init__()
+            self.embed_calls = []
+
+        def embed(self, texts):
+            self.embed_calls.append(list(texts))
+            return super().embed(texts)
+
+    model = CountingFake()
+    registry1, _ = _rag_registry(model)
+    _reconcile(db_conn, registry1)
+    assert [len(c) for c in model.embed_calls] == [1, 5]  # query + chunks
+
+    # New provider instance -- same module-level cache.
+    registry2, _ = _rag_registry(model)
+    _reconcile(db_conn, registry2)
+    assert [len(c) for c in model.embed_calls] == [1, 5, 1]
+
+    _EMBED_CACHE.clear()
+
+
+def test_gemini_embed_sends_one_text_per_request():
+    """gemini-embedding-001 accepts a single input per call -- the client
+    must fan texts out to individual requests."""
+    from app.genai.base import ModelStatus
+    from app.genai.gemini import GeminiGenAIModel
+
+    calls = []
+
+    class _Models:
+        def embed_content(self, model, contents):
+            calls.append(contents)
+            class _E:
+                values = [0.1, 0.2]
+            class _R:
+                embeddings = [_E()]
+            return _R()
+
+    class _Client:
+        models = _Models()
+
+    model = GeminiGenAIModel.__new__(GeminiGenAIModel)
+    model._client = _Client()
+    model.embed_model = "embed-x"
+    model._max_retries = 1
+
+    result = model.embed(["alpha", "beta", "gamma"])
+    assert calls == ["alpha", "beta", "gamma"]  # three separate requests
+    assert result.status == ModelStatus.OK
+    assert len(result.vectors) == 3
+
+
 def test_factory_fails_clearly_without_backend(monkeypatch):
     monkeypatch.delenv("GENAI_BACKEND", raising=False)
     from app.genai.factory import ModelConfigError, get_model

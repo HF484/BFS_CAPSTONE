@@ -95,6 +95,9 @@ fails with a clear error if unset, and never silently substitutes):
 | `gemini` | official `google-genai` SDK. API-key mode via `GEMINI_API_KEY`/`GOOGLE_API_KEY`, or Vertex via `GOOGLE_GENAI_USE_VERTEXAI` + `GOOGLE_CLOUD_PROJECT` + `GOOGLE_CLOUD_LOCATION`. Model names come from `GENAI_TEXT_MODEL` / `GENAI_EMBED_MODEL` — nothing model-specific is hard-coded. Timeout `GENAI_TIMEOUT_SECONDS`, retries `GENAI_MAX_RETRIES`; failures return `UNAVAILABLE`. |
 | `fake` | deterministic heuristic extractor + hash-bucket embeddings for tests and offline runs. Results and audit entries carry `backend: "fake"`. |
 
+Embedding calls are fanned out one text per request (some embedding
+models accept only a single input).
+
 `scripts/check_model.py` makes one tiny live text call and one embedding
 call, printing only `OK` or a sanitized error class.
 
@@ -107,8 +110,10 @@ merchant, transaction_id, location, channel, incident_time), `summary`,
 
 - Anything not stated goes to `unknown_fields` — never guessed.
 - Extracted `amount`/`transaction_id` values that do not literally appear
-  in the complaint text are demoted to `unknown_fields` with an
-  `ungrounded_*` flag.
+  in the complaint text, and `merchant`/`location` values not found under
+  case/whitespace-insensitive matching, are demoted to `unknown_fields`
+  with an `ungrounded_*` flag. The `summary` always carries
+  `summary_note: "AI-generated, verify against the complaint"`.
 - Model output is parsed as JSON; invalid output is rejected after
   exactly one repair attempt (`json_repaired` flag when used).
 - Complaint text is untrusted: injection attempts (e.g. "ignore the rules
@@ -117,7 +122,11 @@ merchant, transaction_id, location, channel, incident_time), `summary`,
   or review rules no matter what the text says.
 - Differences vs the submitted case are flagged in `differences` +
   `differs_from_case`; the case is never overwritten.
-- Results are stored with model name, backend and timestamp.
+- Every POST appends a new `intake_results` row with an incrementing
+  `version` and timestamp — earlier runs are kept. `GET` returns the
+  latest; audit events reference `intake_version`.
+- Provider errors surface only as a fixed message plus the exception
+  type — raw provider error text is never returned or logged.
 
 ## Policy RAG
 
@@ -129,6 +138,9 @@ the top chunk with `score`. Below `POLICY_RAG_THRESHOLD` it abstains with
 and real Gemini similarity distributions differ; tune the threshold for
 the real model.) Embedding outages yield `UNAVAILABLE`. The method used
 (`keyword`/`rag`) is reported in the evidence and the audit event.
+Chunk embeddings are cached for the life of the app, keyed by
+`(embedding model, chunk_id, policy version)`, so they are computed once
+per model/version rather than once per case.
 
 ## Reconciliation
 

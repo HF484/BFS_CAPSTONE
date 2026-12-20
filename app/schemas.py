@@ -123,9 +123,11 @@ class FieldDiff(BaseModel):
 
 class IntakeRecord(BaseModel):
     case_id: str
+    version: int
     allegation_category: AllegationType | None
     facts: IntakeFacts
     summary: str
+    summary_note: str
     unknown_fields: list[str]
     validation_flags: list[str]
     differences: list[FieldDiff]

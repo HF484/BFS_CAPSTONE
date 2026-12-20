@@ -238,6 +238,108 @@ def test_get_intake_404s(client):
     )
 
 
+def test_intake_versions_append_not_overwrite(client, db_conn):
+    """A repeat POST creates a new versioned row; GET returns the latest
+    and the audit log references each intake version."""
+    r1 = client.post("/cases/BFS-FRD-1001/intake", headers=ANALYST)
+    r2 = client.post("/cases/BFS-FRD-1001/intake", headers=ANALYST)
+    assert r1.json()["version"] == 1
+    assert r2.json()["version"] == 2
+    assert r2.json()["created_at"] >= r1.json()["created_at"]
+
+    latest = client.get("/cases/BFS-FRD-1001/intake", headers=ANALYST)
+    assert latest.json()["version"] == 2
+
+    # Both runs are preserved as separate rows.
+    rows = db_conn.execute(
+        "SELECT COUNT(*) AS n, MAX(version) AS v FROM intake_results "
+        "WHERE case_id = 'BFS-FRD-1001'"
+    ).fetchone()
+    assert rows["n"] == 2 and rows["v"] == 2
+
+    events = client.get("/cases/BFS-FRD-1001/audit", headers=ANALYST).json()
+    runs = [e for e in events if e["action"] == "intake_run"]
+    assert [e["detail"]["intake_version"] for e in runs] == [1, 2]
+
+
+def test_summary_marked_ai_generated(client):
+    body = client.post("/cases/BFS-FRD-1001/intake", headers=ANALYST).json()
+    assert body["summary_note"] == "AI-generated, verify against the complaint"
+
+
+def test_ungrounded_merchant_and_location_demoted(db_conn):
+    from app.auth import Actor
+    from app.genai import FakeGenAIModel
+    from app.services import intake
+
+    scripted = json.dumps({
+        "allegation_category": "unauthorized",
+        "facts": {"merchant": "Atlantis Bazaar", "location": "Nowhere"},
+        "summary": "denies payment",
+    })
+    case = db_conn.execute(
+        "SELECT * FROM cases WHERE case_id = 'BFS-FRD-1001'"
+    ).fetchone()
+    actor = Actor(role="analyst", subject_id="ANALYST-001")
+    record = intake.run_intake(
+        db_conn, actor, case,
+        model=FakeGenAIModel(scripted_response=scripted),
+    )
+    assert record.facts.merchant is None
+    assert record.facts.location is None
+    assert "merchant" in record.unknown_fields
+    assert "location" in record.unknown_fields
+    assert "ungrounded_merchant" in record.validation_flags
+    assert "ungrounded_location" in record.validation_flags
+
+
+def test_grounded_merchant_location_case_space_insensitive(db_conn):
+    """Values present in the complaint under different case/spacing are
+    kept, not flagged."""
+    from app.auth import Actor
+    from app.genai import FakeGenAIModel
+    from app.services import intake
+
+    scripted = json.dumps({
+        "allegation_category": "unauthorized",
+        "facts": {"merchant": "greengrocers", "location": "  PUNE"},
+        "summary": "denies it",
+    })
+    db_conn.execute(
+        "INSERT INTO cases VALUES ('BFS-FRD-9200', 'CUST-2048', 'TXN-55002', "
+        "'I paid at GreenGrocers  in   Pune but not this charge', "
+        "'unauthorized', 'Pune', 'OPEN', '2026-12-18T10:05:00+00:00')"
+    )
+    db_conn.commit()
+    case = db_conn.execute(
+        "SELECT * FROM cases WHERE case_id = 'BFS-FRD-9200'"
+    ).fetchone()
+    actor = Actor(role="analyst", subject_id="ANALYST-001")
+    record = intake.run_intake(
+        db_conn, actor, case,
+        model=FakeGenAIModel(scripted_response=scripted),
+    )
+    assert record.facts.merchant == "greengrocers"
+    assert record.facts.location == "  PUNE"
+    assert "ungrounded_merchant" not in record.validation_flags
+    assert "ungrounded_location" not in record.validation_flags
+
+
+def test_safe_error_never_leaks_provider_text():
+    """Provider errors surface only as a fixed message + exception type."""
+    from app.genai.gemini import _safe_error
+
+    secret = "AIzaSySECRETKEY123"
+    err = _safe_error(
+        RuntimeError(f"401 Unauthorized api_key={secret} "
+                     "https://generativelanguage.googleapis.com?key=abc")
+    )
+    assert secret not in err
+    assert "generativelanguage" not in err
+    assert "401" not in err
+    assert err == "provider call failed (RuntimeError)"
+
+
 def test_intake_audit_records_model_and_backend(client):
     client.post("/cases/BFS-FRD-1001/intake", headers=ANALYST)
     events = client.get("/cases/BFS-FRD-1001/audit", headers=ANALYST).json()

@@ -68,10 +68,13 @@ CREATE TABLE IF NOT EXISTS policies (
 );
 
 CREATE TABLE IF NOT EXISTS intake_results (
-    case_id TEXT PRIMARY KEY,
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
     allegation_category TEXT,
     facts_json TEXT NOT NULL,
     summary TEXT NOT NULL,
+    summary_note TEXT NOT NULL,
     unknown_fields_json TEXT NOT NULL,
     validation_flags_json TEXT NOT NULL,
     differences_json TEXT NOT NULL,
@@ -79,6 +82,9 @@ CREATE TABLE IF NOT EXISTS intake_results (
     backend TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_intake_results_case
+    ON intake_results(case_id, version);
 
 CREATE TABLE IF NOT EXISTS reviews (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -124,3 +130,39 @@ def init_db() -> None:
     Path(get_db_path()).parent.mkdir(parents=True, exist_ok=True)
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _migrate_intake_results(conn)
+
+
+def _migrate_intake_results(conn: sqlite3.Connection) -> None:
+    """An intake_results table created before versioning existed is
+    dropped and rebuilt -- its contents are derived data, safe to
+    regenerate. The audit trail is untouched."""
+    cols = {
+        r[1]
+        for r in conn.execute("PRAGMA table_info(intake_results)").fetchall()
+    }
+    if cols and "version" not in cols:
+        conn.execute("DROP TABLE intake_results")
+        conn.execute(
+            """
+            CREATE TABLE intake_results (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                case_id TEXT NOT NULL,
+                version INTEGER NOT NULL,
+                allegation_category TEXT,
+                facts_json TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                summary_note TEXT NOT NULL,
+                unknown_fields_json TEXT NOT NULL,
+                validation_flags_json TEXT NOT NULL,
+                differences_json TEXT NOT NULL,
+                model TEXT NOT NULL,
+                backend TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_intake_results_case "
+            "ON intake_results(case_id, version)"
+        )
