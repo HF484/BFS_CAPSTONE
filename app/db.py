@@ -1,0 +1,110 @@
+"""SQLite access layer.
+
+Stdlib sqlite3, no ORM. The audit_events table is append-only: UPDATE and
+DELETE are rejected by database triggers so immutability holds even for
+code that bypasses the service layer.
+"""
+
+import sqlite3
+from pathlib import Path
+
+from app.config import get_db_path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS cases (
+    case_id TEXT PRIMARY KEY,
+    customer_id TEXT NOT NULL,
+    transaction_id TEXT NOT NULL,
+    complaint_text TEXT NOT NULL,
+    allegation_type TEXT NOT NULL
+        CHECK (allegation_type IN ('unauthorized', 'duplicate', 'suspicious')),
+    customer_reported_location TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'OPEN'
+        CHECK (status IN ('OPEN', 'PENDING_HUMAN_REVIEW', 'REVIEWED')),
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+    txn_id TEXT PRIMARY KEY,
+    customer_id TEXT NOT NULL,
+    amount_minor INTEGER NOT NULL,
+    currency TEXT NOT NULL,
+    channel TEXT NOT NULL,
+    merchant TEXT NOT NULL,
+    txn_timestamp TEXT NOT NULL,
+    status TEXT NOT NULL,
+    location TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS devices (
+    device_id TEXT PRIMARY KEY,
+    customer_id TEXT NOT NULL,
+    txn_id TEXT,
+    recognized INTEGER NOT NULL,
+    auth_confirmed INTEGER NOT NULL,
+    auth_method TEXT,
+    last_login_at TEXT,
+    txn_event_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS customer_history (
+    customer_id TEXT PRIMARY KEY,
+    prior_dispute_count INTEGER NOT NULL,
+    prior_dispute_ids TEXT NOT NULL,
+    verified_confirmation_count INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS policies (
+    chunk_id TEXT PRIMARY KEY,
+    doc_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    version TEXT NOT NULL,
+    section TEXT NOT NULL,
+    passage TEXT NOT NULL,
+    keywords TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    case_id TEXT NOT NULL,
+    decision TEXT NOT NULL CHECK (decision IN ('approve', 'reject')),
+    rationale TEXT NOT NULL,
+    analyst_id TEXT NOT NULL,
+    reviewed_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS audit_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_at TEXT NOT NULL,
+    case_id TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    actor_role TEXT NOT NULL,
+    action TEXT NOT NULL,
+    detail TEXT NOT NULL
+);
+
+CREATE TRIGGER IF NOT EXISTS audit_events_no_update
+BEFORE UPDATE ON audit_events
+BEGIN
+    SELECT RAISE(ABORT, 'audit_events is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS audit_events_no_delete
+BEFORE DELETE ON audit_events
+BEGIN
+    SELECT RAISE(ABORT, 'audit_events is append-only');
+END;
+"""
+
+
+def connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(get_db_path())
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def init_db() -> None:
+    Path(get_db_path()).parent.mkdir(parents=True, exist_ok=True)
+    with connect() as conn:
+        conn.executescript(SCHEMA)
