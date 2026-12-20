@@ -1,6 +1,11 @@
 """Device evidence: device recognition plus login/authentication evidence
 and timestamps for the device associated with the disputed transaction
-(falling back to the customer's most recent device)."""
+(falling back to the customer's registered device with no txn link).
+
+Recognition and authentication are stored as explicit states
+(recognized/unrecognized/unknown, confirmed/failed/not_confirmed/unknown)
+rather than booleans so "unknown" is never conflated with "no".
+"""
 
 import sqlite3
 
@@ -15,8 +20,8 @@ class DeviceEvidenceTool:
         try:
             row = conn.execute(
                 """
-                SELECT device_id, customer_id, txn_id, recognized,
-                       auth_confirmed, auth_method, last_login_at, txn_event_at
+                SELECT device_id, customer_id, txn_id, recognition,
+                       auth_state, auth_method, last_login_at, txn_event_at
                 FROM devices
                 WHERE txn_id = ?
                    OR (customer_id = ? AND txn_id IS NULL)
@@ -35,8 +40,8 @@ class DeviceEvidenceTool:
             status=EvidenceStatus.FOUND,
             data={
                 "device_id": row["device_id"],
-                "recognized": bool(row["recognized"]),
-                "auth_confirmed": bool(row["auth_confirmed"]),
+                "recognition": row["recognition"],
+                "auth_state": row["auth_state"],
                 "auth_method": row["auth_method"],
                 "last_login_at": row["last_login_at"],
                 "txn_event_at": row["txn_event_at"],

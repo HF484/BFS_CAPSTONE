@@ -78,25 +78,45 @@ only from the seeded `policies` table, never generated at runtime.
 | Tool | Returns |
 |---|---|
 | transaction | amount, currency, channel, merchant/beneficiary, timestamp, status, location |
-| device | device recognition, login/authentication evidence, timestamps |
-| customer_history | prior disputes, verified confirmations |
+| device | recognition state (`recognized`/`unrecognized`/`unknown`), authentication state (`confirmed`/`failed`/`not_confirmed`/`unknown`), auth method, timestamps |
+| customer_history | prior disputes, verified confirmations, IDs of transactions the customer has verified |
 | policy | doc_id, version, section, chunk_id, passage (keyword lookup via `PolicyProvider` — a RAG implementation can replace it) |
 
 ## Reconciliation
 
 `GET /cases/{id}/reconciliation` checks the complaint against **all four**
-sources. Each check returns `claim_checked`, `verdict`, `evidence`,
-`source_ids`, and the governing `policy` citation:
+sources. Every `claim_checked` is phrased as the customer's statement
+(e.g. "Customer says they did not make this payment: device recognition")
+so the verdict reads correctly. Each check returns `claim_checked`,
+`verdict`, `evidence`, `source_ids`, and the governing `policy` citation:
 
 - `SUPPORTS` — evidence is consistent with the customer's statement
 - `CONTRADICTS` — evidence runs against the statement
-- `MISSING` — the source was reachable but had no record
+- `INFORMATIONAL` — evidence was found but neither supports nor
+  contradicts the statement
+- `MISSING` — the source was reachable but had no record (or the
+  evidence state is unknown / a needed field is blank)
 - `UNAVAILABLE` — the source could not be read
 - `NOT_APPLICABLE` — the claim does not apply to this allegation type
 
 Verdicts describe the **consistency of the customer's statement** — not a
 fraud determination. `location_mismatch` is reported as a separate
 top-level indicator.
+
+Check semantics:
+
+| Check | SUPPORTS | CONTRADICTS | INFORMATIONAL | MISSING |
+|---|---|---|---|---|
+| transaction record | — | — | record found | not found |
+| transaction location | — | — | both locations present | either side blank or txn missing |
+| device recognition (non-duplicate) | unrecognized | recognized | — | unknown / no record |
+| authentication (non-duplicate) | explicitly failed | confirmed | — | not confirmed / unknown / no record |
+| history | — | customer previously confirmed this txn | other history exists | no history record |
+| duplicate transaction | second identical txn found | — | — | none found |
+| governing policy | — | — | policy matched + cited | no policy match |
+
+Device and authentication checks are `NOT_APPLICABLE` for duplicate
+allegations; the duplicate check is `NOT_APPLICABLE` otherwise.
 
 ## Audit
 
@@ -130,20 +150,23 @@ database level.
 
 **Devices**
 
-| Device | Customer | Txn | Recognized | Auth confirmed | Method | Last login |
+| Device | Customer | Txn | Recognition | Auth state | Method | Last login |
 |---|---|---|---|---|---|---|
-| DEV-UNKNOWN-77 | CUST-1024 | TXN-98765 | no | no | otp | 2026-12-14T19:40:02+05:30 |
-| DEV-KNOWN-11 | CUST-2048 | TXN-55001 | yes | yes | device_biometric | 2026-12-15T09:10:31+05:30 |
+| DEV-UNKNOWN-77 | CUST-1024 | TXN-98765 | unrecognized | not_confirmed | otp | 2026-12-14T19:40:02+05:30 |
+| DEV-KNOWN-11 | CUST-2048 | — (registered device) | recognized | confirmed | device_biometric | 2026-12-15T09:10:31+05:30 |
 
 CUST-3072 intentionally has **no** device or history records (missing-evidence
 case).
 
 **Customer history**
 
-| Customer | Prior disputes | Verified confirmations |
-|---|---|---|
-| CUST-1024 | 1 (BFS-FRD-0999) | 2 |
-| CUST-2048 | 0 | 1 |
+| Customer | Prior disputes | Verified confirmations | Confirmed txns |
+|---|---|---|---|
+| CUST-1024 | 1 (BFS-FRD-0999) | 2 | TXN-88001, TXN-88002 |
+| CUST-2048 | 0 | 1 | TXN-77001 |
+
+Confirmed-txn IDs are fictional historical transactions the customer
+previously verified as legitimate — none of them is a disputed txn.
 
 **Policies**
 
@@ -160,6 +183,6 @@ case).
 - BFS-FRD-1001 is the headline scenario: ₹45,000 online card payment,
   customer reports Bengaluru, transaction recorded in Mumbai, device
   `DEV-UNKNOWN-77` unrecognized, authentication **not confirmed** →
-  `location_mismatch: true`.
+  `location_mismatch: true`, device `SUPPORTS`, authentication `MISSING`.
 - Case IDs for customer-created cases continue from `BFS-FRD-1004`.
 - `FINTRUST_DB_PATH` overrides the DB location (tests use temp files).

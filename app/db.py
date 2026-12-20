@@ -40,8 +40,10 @@ CREATE TABLE IF NOT EXISTS devices (
     device_id TEXT PRIMARY KEY,
     customer_id TEXT NOT NULL,
     txn_id TEXT,
-    recognized INTEGER NOT NULL,
-    auth_confirmed INTEGER NOT NULL,
+    recognition TEXT NOT NULL
+        CHECK (recognition IN ('recognized', 'unrecognized', 'unknown')),
+    auth_state TEXT NOT NULL
+        CHECK (auth_state IN ('confirmed', 'failed', 'not_confirmed', 'unknown')),
     auth_method TEXT,
     last_login_at TEXT,
     txn_event_at TEXT
@@ -51,7 +53,8 @@ CREATE TABLE IF NOT EXISTS customer_history (
     customer_id TEXT PRIMARY KEY,
     prior_dispute_count INTEGER NOT NULL,
     prior_dispute_ids TEXT NOT NULL,
-    verified_confirmation_count INTEGER NOT NULL
+    verified_confirmation_count INTEGER NOT NULL,
+    confirmed_txn_ids TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS policies (

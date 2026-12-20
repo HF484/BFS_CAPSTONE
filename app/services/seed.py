@@ -75,19 +75,21 @@ TRANSACTIONS = [
 ]
 
 DEVICES = [
-    (
-        "DEV-UNKNOWN-77", "CUST-1024", "TXN-98765", 0, 0, "otp",
-        "2026-12-14T19:40:02+05:30", "2026-12-14T19:42:11+05:30",
-    ),
-    (
-        "DEV-KNOWN-11", "CUST-2048", "TXN-55001", 1, 1, "device_biometric",
-        "2026-12-15T09:10:31+05:30", "2026-12-15T09:14:02+05:30",
-    ),
+    # Device used for TXN-98765: unrecognized, authentication not confirmed.
+    ("DEV-UNKNOWN-77", "CUST-1024", "TXN-98765", "unrecognized",
+     "not_confirmed", "otp",
+     "2026-12-14T19:40:02+05:30", "2026-12-14T19:42:11+05:30"),
+    # CUST-2048's registered device (no txn link): recognized, confirmed.
+    ("DEV-KNOWN-11", "CUST-2048", None, "recognized",
+     "confirmed", "device_biometric",
+     "2026-12-15T09:10:31+05:30", "2026-12-15T09:14:02+05:30"),
 ]
 
 CUSTOMER_HISTORY = [
-    ("CUST-1024", 1, '["BFS-FRD-0999"]', 2),
-    ("CUST-2048", 0, "[]", 1),
+    # confirmed_txn_ids = transactions the customer previously verified as
+    # legitimate. Both lists are fictional historical txns.
+    ("CUST-1024", 1, '["BFS-FRD-0999"]', 2, '["TXN-88001", "TXN-88002"]'),
+    ("CUST-2048", 0, "[]", 1, '["TXN-77001"]'),
 ]
 
 CASES = [
@@ -126,7 +128,7 @@ def seed(conn: sqlite3.Connection) -> bool:
         "INSERT INTO devices VALUES (?, ?, ?, ?, ?, ?, ?, ?)", DEVICES
     )
     conn.executemany(
-        "INSERT INTO customer_history VALUES (?, ?, ?, ?)", CUSTOMER_HISTORY
+        "INSERT INTO customer_history VALUES (?, ?, ?, ?, ?)", CUSTOMER_HISTORY
     )
     conn.executemany(
         "INSERT INTO cases VALUES (?, ?, ?, ?, ?, ?, ?, ?)", CASES

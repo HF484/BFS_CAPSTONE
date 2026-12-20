@@ -10,7 +10,7 @@ flowchart TD
         D --> V[Device source]
         D --> H[Customer history source]
         D --> P[Banking policy source]
-        T --> E[Reconciliation report<br/>SUPPORTS / CONTRADICTS / MISSING /<br/>UNAVAILABLE / NOT_APPLICABLE<br/>+ location_mismatch flag]
+        T --> E[Reconciliation report<br/>SUPPORTS / CONTRADICTS / INFORMATIONAL /<br/>MISSING / UNAVAILABLE / NOT_APPLICABLE<br/>+ location_mismatch flag]
         V --> E
         H --> E
         P --> E

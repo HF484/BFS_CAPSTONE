@@ -47,12 +47,22 @@ class EvidenceRegistry:
         return self._tools[name]
 
 
-def _verdict_for(result: EvidenceResult) -> CheckVerdict:
+def _absent(result: EvidenceResult) -> CheckVerdict | None:
+    """Verdict when the source produced nothing to evaluate."""
     return {
-        EvidenceStatus.FOUND: CheckVerdict.SUPPORTS,
         EvidenceStatus.NOT_FOUND: CheckVerdict.MISSING,
         EvidenceStatus.UNAVAILABLE: CheckVerdict.UNAVAILABLE,
-    }[result.status]
+    }.get(result.status)
+
+
+# Every claim is phrased as the customer's statement being checked, so the
+# verdict reads correctly (SUPPORTS = evidence consistent with the claim).
+_STATEMENTS = {
+    "unauthorized": "Customer says they did not make this payment",
+    "duplicate": "Customer says they were charged twice for the same payment",
+    "suspicious": "Customer says they do not recognise this transfer",
+}
+_DEFAULT_STATEMENT = "Customer says this transaction is problematic"
 
 
 def _fetch(
@@ -115,60 +125,79 @@ def reconcile(
             policy=citation,
         )
 
+    statement = _STATEMENTS.get(case["allegation_type"], _DEFAULT_STATEMENT)
     checks: list[ReconciliationCheck] = []
 
-    # 1. The disputed transaction exists at all.
+    # 1. The transaction record itself neither supports nor contradicts
+    # the customer's statement -- it is context.
     checks.append(check(
-        "the disputed transaction exists in bank records",
-        _verdict_for(txn),
+        f"{statement}: transaction record",
+        CheckVerdict.INFORMATIONAL
+        if txn.status == EvidenceStatus.FOUND else _absent(txn),
         txn,
     ))
 
-    # 2. Reported location vs recorded transaction location.
+    # 2. Location evidence is informational; the mismatch is reported as
+    # a separate top-level indicator, not via the verdict.
     location_mismatch = False
+    reported_loc = (case["customer_reported_location"] or "").strip()
     if txn.status == EvidenceStatus.FOUND:
-        same = (
-            txn.data["location"].strip().lower()
-            == case["customer_reported_location"].strip().lower()
-        )
-        location_mismatch = not same
-        checks.append(check(
-            "customer-reported location matches the transaction location",
-            CheckVerdict.SUPPORTS if same else CheckVerdict.CONTRADICTS,
-            txn,
-        ))
-    else:
-        checks.append(check(
-            "customer-reported location matches the transaction location",
-            _verdict_for(txn),
-            txn,
-        ))
-
-    # 3-4. Device recognition and authentication (not meaningful for a
-    # duplicate-billing complaint).
-    auth_relevant = case["allegation_type"] != str(AllegationType.duplicate)
-    for claim, field in (
-        ("the device used was recognized by the bank", "recognized"),
-        ("the transaction was authenticated by the customer", "auth_confirmed"),
-    ):
-        if not auth_relevant:
-            checks.append(check(claim, CheckVerdict.NOT_APPLICABLE, device))
-        elif device.status == EvidenceStatus.FOUND:
-            # Confirmed evidence runs against "I didn't make this"; absence
-            # of it supports the customer's statement.
-            checks.append(check(
-                claim,
-                CheckVerdict.CONTRADICTS if device.data[field] else CheckVerdict.SUPPORTS,
-                device,
-            ))
+        recorded_loc = (txn.data.get("location") or "").strip()
+        if reported_loc and recorded_loc:
+            location_verdict = CheckVerdict.INFORMATIONAL
+            location_mismatch = recorded_loc.lower() != reported_loc.lower()
         else:
-            checks.append(check(claim, _verdict_for(device), device))
-
-    # 5. Customer history exists for context (prior disputes, verified
-    # confirmations).
+            location_verdict = CheckVerdict.MISSING
+    else:
+        location_verdict = _absent(txn)
     checks.append(check(
-        "customer dispute and confirmation history is on record",
-        _verdict_for(history),
+        f"Customer says they were in {case['customer_reported_location']}: "
+        "transaction location",
+        location_verdict,
+        txn,
+    ))
+
+    # 3-4. Device recognition and authentication are stored as explicit
+    # states; neither is meaningful for a duplicate-billing complaint.
+    auth_relevant = case["allegation_type"] != str(AllegationType.duplicate)
+    if not auth_relevant:
+        for label in ("device recognition", "authentication"):
+            checks.append(check(
+                f"{statement}: {label}", CheckVerdict.NOT_APPLICABLE, device
+            ))
+    else:
+        if device.status == EvidenceStatus.FOUND:
+            device_verdict = {
+                "unrecognized": CheckVerdict.SUPPORTS,
+                "recognized": CheckVerdict.CONTRADICTS,
+            }.get(device.data.get("recognition"), CheckVerdict.MISSING)
+            auth_verdict = {
+                "failed": CheckVerdict.SUPPORTS,
+                "confirmed": CheckVerdict.CONTRADICTS,
+            }.get(device.data.get("auth_state"), CheckVerdict.MISSING)
+        else:
+            device_verdict = auth_verdict = _absent(device)
+        checks.append(check(
+            f"{statement}: device recognition", device_verdict, device
+        ))
+        checks.append(check(
+            f"{statement}: authentication", auth_verdict, device
+        ))
+
+    # 5. A prior verified confirmation of *this* transaction contradicts
+    # the statement; any other history is context, not corroboration.
+    if history.status == EvidenceStatus.FOUND:
+        confirmed = history.data.get("confirmed_txn_ids") or []
+        history_verdict = (
+            CheckVerdict.CONTRADICTS
+            if case["transaction_id"] in confirmed
+            else CheckVerdict.INFORMATIONAL
+        )
+    else:
+        history_verdict = _absent(history)
+    checks.append(check(
+        f"{statement}: dispute history and prior confirmations",
+        history_verdict,
         history,
     ))
 
@@ -186,21 +215,23 @@ def reconcile(
              "source_ids": dup.source_ids},
         )
         checks.append(check(
-            "a second identical transaction supports the duplicate claim",
-            _verdict_for(dup),
+            f"{statement}: duplicate transaction",
+            CheckVerdict.SUPPORTS
+            if dup.status == EvidenceStatus.FOUND else _absent(dup),
             dup,
         ))
     else:
         checks.append(check(
-            "a second identical transaction supports the duplicate claim",
+            f"{statement}: duplicate transaction",
             CheckVerdict.NOT_APPLICABLE,
             None,
         ))
 
-    # 7. A governing policy exists for this allegation.
+    # 7. A governing policy is context for the reviewer, cited when found.
     checks.append(check(
-        "a banking policy covers this allegation type",
-        _verdict_for(policy),
+        f"{statement}: governing banking policy",
+        CheckVerdict.INFORMATIONAL
+        if policy.status == EvidenceStatus.FOUND else _absent(policy),
         policy,
     ))
 
