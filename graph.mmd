@@ -1,0 +1,35 @@
+flowchart TD
+    subgraph Customer
+        A[POST /cases] --> B[Case created<br/>status: OPEN]
+    end
+
+    subgraph Analyst
+        B --> C[GET /cases/{id}/reconciliation]
+        C --> D{Evidence tools<br/>read-only}
+        D --> T[Transaction source]
+        D --> V[Device source]
+        D --> H[Customer history source]
+        D --> P[Banking policy source]
+        T --> E[Reconciliation report<br/>SUPPORTS / CONTRADICTS / INFORMATIONAL /<br/>MISSING / UNAVAILABLE / NOT_APPLICABLE<br/>+ location_mismatch flag]
+        V --> E
+        H --> E
+        P --> E
+        E --> F[POST /cases/{id}/submit-for-review]
+        F --> G[status: PENDING_HUMAN_REVIEW]
+        G --> H2[POST /cases/{id}/review<br/>approve or reject + rationale]
+        H2 --> I[status: REVIEWED<br/>routing decision only]
+    end
+
+    subgraph Audit["Append-only audit trail (UPDATE/DELETE blocked by triggers)"]
+        J1[case_created]
+        J2[evidence_accessed]
+        J3[reconciliation_run]
+        J4[submitted_for_review]
+        J5[reviewed]
+    end
+
+    B -.-> J1
+    E -.-> J2
+    E -.-> J3
+    G -.-> J4
+    I -.-> J5

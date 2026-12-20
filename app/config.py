@@ -1,0 +1,46 @@
+"""Environment-backed configuration.
+
+Tokens are supplied via the FINTRUST_TOKENS environment variable as a JSON
+object mapping a bearer token string to {"role": "customer"|"analyst",
+"id": "<subject id>"}. See .env.example.
+
+Synthetic/demo only -- never put real credentials here.
+"""
+
+import json
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+DEFAULT_DB_PATH = str(Path(__file__).resolve().parent.parent / "fintrust.db")
+
+
+@dataclass(frozen=True)
+class TokenRecord:
+    role: str  # "customer" | "analyst"
+    subject_id: str
+
+
+def get_db_path() -> str:
+    return os.environ.get("FINTRUST_DB_PATH", DEFAULT_DB_PATH)
+
+
+def load_tokens() -> dict[str, TokenRecord]:
+    raw = os.environ.get("FINTRUST_TOKENS", "")
+    if not raw:
+        return {}
+    try:
+        mapping = json.loads(raw)
+    except json.JSONDecodeError:
+        return {}
+    tokens: dict[str, TokenRecord] = {}
+    for token, info in mapping.items():
+        role = info.get("role")
+        subject_id = info.get("id")
+        if role in ("customer", "analyst") and isinstance(subject_id, str):
+            tokens[token] = TokenRecord(role=role, subject_id=subject_id)
+    return tokens
