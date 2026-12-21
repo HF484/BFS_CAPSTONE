@@ -28,11 +28,14 @@ from typing import Any
 
 from google.adk.agents import LlmAgent
 from google.adk.apps.app import App
+from google.adk.models.base_llm import BaseLlm
+from google.adk.models.google_llm import Gemini
 from google.adk.runners import Runner
 from google.adk.sessions import DatabaseSessionService
 from google.adk.tools import FunctionTool
 from google.adk.tools.tool_context import ToolContext
 from google.genai import types
+from pydantic import ConfigDict
 
 from app.config import get_adk_session_db_url
 from app.evidence import EvidenceResult
@@ -81,6 +84,34 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class _TracedAgentLlm(BaseLlm):
+    """Records one trace model_call per actual LLM request/response
+    round-trip (one generate_content_async invocation) -- the same
+    definition the LangGraph runtime uses for its intake/narrative
+    calls. Works identically for the deterministic fake, injected stubs
+    and the real Gemini."""
+
+    inner: BaseLlm
+    tracer: Any
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    async def generate_content_async(
+        self, llm_request, stream: bool = False
+    ):
+        begin = time.perf_counter()
+        try:
+            async for response in self.inner.generate_content_async(
+                llm_request, stream=stream
+            ):
+                yield response
+        finally:
+            self.tracer.record(
+                "model_call", "agent_model",
+                (time.perf_counter() - begin) * 1000,
+                {"model": getattr(self.inner, "model", "unknown")},
+            )
+
+
 class AdkRuntime:
     runtime_name = "adk"
 
@@ -88,19 +119,28 @@ class AdkRuntime:
 
     def _agent_llm(self, deps: InvestigationDeps, case: dict):
         """Injected stub > deterministic fake (GENAI_BACKEND=fake) > the
-        real ADK Gemini resolved from the standard env vars."""
+        real ADK Gemini resolved from the standard env vars. Whatever the
+        inner model is, it is wrapped so every request/response
+        round-trip is traced."""
         if deps.agent_llm is not None:
-            return deps.agent_llm
-        duplicate = case["allegation_type"] == str(AllegationType.duplicate)
-        if os.environ.get("GENAI_BACKEND", "").strip().lower() == "fake":
-            return InvestigationFakeLlm(duplicate=duplicate)
-        model_name = os.environ.get("GENAI_TEXT_MODEL", "").strip()
-        if not model_name:
-            raise RuntimeError("GENAI_TEXT_MODEL is not set")
-        # ADK's Gemini client reads GEMINI_API_KEY/GOOGLE_API_KEY,
-        # GOOGLE_GENAI_USE_VERTEXAI, GOOGLE_CLOUD_PROJECT and
-        # GOOGLE_CLOUD_LOCATION from the environment itself.
-        return model_name
+            inner = deps.agent_llm
+        elif os.environ.get("GENAI_BACKEND", "").strip().lower() == "fake":
+            inner = InvestigationFakeLlm(
+                duplicate=case["allegation_type"]
+                == str(AllegationType.duplicate)
+            )
+        else:
+            model_name = os.environ.get("GENAI_TEXT_MODEL", "").strip()
+            if not model_name:
+                raise RuntimeError("GENAI_TEXT_MODEL is not set")
+            # ADK's Gemini client reads GEMINI_API_KEY/GOOGLE_API_KEY,
+            # GOOGLE_GENAI_USE_VERTEXAI, GOOGLE_CLOUD_PROJECT and
+            # GOOGLE_CLOUD_LOCATION from the environment itself.
+            inner = Gemini(model=model_name)
+        return _TracedAgentLlm(
+            model=getattr(inner, "model", "agent"), inner=inner,
+            tracer=deps.trace,
+        )
 
     # -- tools ----------------------------------------------------------
 
@@ -204,18 +244,6 @@ class AdkRuntime:
                     for fc in ev.get_function_calls():
                         if fc.name == "adk_request_confirmation":
                             pending = fc
-                        # tool_call trace entries are recorded inside the
-                        # tool functions themselves
-                    if ev.author == agent.name and ev.content:
-                        for part in ev.content.parts or []:
-                            if part.function_call or (
-                                part.text and part.text.strip()
-                            ):
-                                deps.trace.record(
-                                    "model_call", "agent_model",
-                                    detail={"author": ev.author},
-                                )
-                                break
                 return pending
 
             start = time.perf_counter()
@@ -283,17 +311,10 @@ class AdkRuntime:
                     )
                 )],
             )
-            async for ev in runner.run_async(
+            async for _ in runner.run_async(
                 user_id=SESSION_USER, session_id=run_id, new_message=reply
             ):
-                if ev.author == agent.name and ev.content:
-                    for part in ev.content.parts or []:
-                        if part.text and part.text.strip():
-                            deps.trace.record(
-                                "model_call", "agent_model",
-                                detail={"phase": "resume"},
-                            )
-                            break
+                pass
             return "resumed"
 
     @staticmethod
@@ -349,6 +370,11 @@ class AdkRuntime:
             {"intake_version": intake_version,
              "unavailable": intake_unavailable},
         )
+        # Same model_call names as the LangGraph runtime: one entry per
+        # actual model round-trip.
+        trace.record("model_call", "intake_extraction",
+                     detail={"backend": deps.model.backend if deps.model else "none",
+                             "unavailable": intake_unavailable})
 
         try:
             pending, session = asyncio.run(
@@ -422,6 +448,9 @@ class AdkRuntime:
             (time.perf_counter() - begin) * 1000,
             {"warnings": result.narrative_warnings},
         )
+        trace.record("model_call", "narrative",
+                     detail={"backend": deps.model.backend if deps.model else "none",
+                             "warnings": result.narrative_warnings})
 
         if pending is not None:
             deps.trace.record("step", "human_review_gate")

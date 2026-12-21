@@ -522,6 +522,81 @@ def test_adk_runtime_resume_is_idempotent(db_conn):
     assert _audit_counts(db_conn) == before
 
 
+class _CountingLlm(InvestigationFakeLlm):
+    """Counts its own generate_content_async invocations -- each one is an
+    actual LLM request/response round-trip."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self._llm_calls = 0
+
+    @property
+    def llm_calls(self):
+        return self._llm_calls
+
+    async def generate_content_async(self, llm_request, stream=False):
+        self._llm_calls += 1
+        async for r in super().generate_content_async(
+            llm_request, stream=stream
+        ):
+            yield r
+
+
+def test_adk_trace_counts_every_llm_round_trip(db_conn):
+    """model_call entries must equal the real number of model calls:
+    intake + narrative (shared model) + every agent turn (agent model).
+    The counting fake knows exactly how many round-trips it served."""
+    case = db_conn.execute(
+        "SELECT * FROM cases WHERE case_id = 'BFS-FRD-1001'"
+    ).fetchone()
+    agent = _CountingLlm()
+    result, _ = inv_service.start_investigation(
+        db_conn, ANALYST_ACTOR, case, "adk",
+        model=FakeGenAIModel(), model_injected=True,
+        agent_llm=agent,
+    )
+    assert agent.llm_calls == 5  # 4 evidence tools + 1 review-gate call
+
+    row = db_conn.execute(
+        "SELECT trace_json FROM investigations WHERE run_id = ?",
+        (result.run_id,),
+    ).fetchone()
+    trace = json.loads(row["trace_json"])
+    calls = [e for e in trace if e["kind"] == "model_call"]
+    by_name = {}
+    for e in calls:
+        by_name.setdefault(e["name"], []).append(e)
+    assert len(by_name["intake_extraction"]) == 1
+    assert len(by_name["narrative"]) == 1
+    # one entry per actual agent round-trip -- not per event batch
+    assert len(by_name["agent_model"]) == agent.llm_calls
+    for e in by_name["agent_model"]:
+        assert e["latency_ms"] is not None
+
+    # resume adds exactly the post-confirmation agent turn
+    review = cases_svc.review_case(
+        db_conn, ANALYST_ACTOR, "BFS-FRD-1001",
+        ReviewCreate(decision="approve", rationale="count check"),
+    )
+    inv_service.resume_after_review(
+        db_conn, ANALYST_ACTOR, "BFS-FRD-1001",
+        ReviewResumePayload(
+            decision=review.decision, analyst_id=review.analyst_id,
+            rationale=review.rationale, reviewed_at=review.reviewed_at,
+        ),
+        model=FakeGenAIModel(), model_injected=True, agent_llm=agent,
+    )
+    assert agent.llm_calls == 6
+    row = db_conn.execute(
+        "SELECT trace_json FROM investigations WHERE run_id = ?",
+        (result.run_id,),
+    ).fetchone()
+    trace = json.loads(row["trace_json"])
+    agent_calls = [e for e in trace
+                   if e["kind"] == "model_call" and e["name"] == "agent_model"]
+    assert len(agent_calls) == 6
+
+
 def test_adk_session_db_file_is_used(db_conn, env):
     """Sessions persist under FINTRUST_ADK_SESSION_DB_PATH, not the app
     database -- restart resume depends on that file."""
