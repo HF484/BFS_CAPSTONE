@@ -29,6 +29,16 @@ def get_db_path() -> str:
     return os.environ.get("FINTRUST_DB_PATH", DEFAULT_DB_PATH)
 
 
+DEFAULT_CHECKPOINT_DB_PATH = str(
+    Path(__file__).resolve().parent.parent / "checkpoints.db"
+)
+
+
+def get_checkpoint_db_path() -> str:
+    """SQLite file backing the LangGraph investigation checkpointer."""
+    return os.environ.get("FINTRUST_CHECKPOINT_DB_PATH", DEFAULT_CHECKPOINT_DB_PATH)
+
+
 def get_policy_search_method() -> str:
     """'rag' (default) or 'keyword' when explicitly configured."""
     return os.environ.get("POLICY_SEARCH_METHOD", "rag").strip().lower()

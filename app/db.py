@@ -86,6 +86,20 @@ CREATE TABLE IF NOT EXISTS intake_results (
 CREATE INDEX IF NOT EXISTS idx_intake_results_case
     ON intake_results(case_id, version);
 
+CREATE TABLE IF NOT EXISTS investigations (
+    run_id TEXT PRIMARY KEY,
+    case_id TEXT NOT NULL,
+    runtime TEXT NOT NULL,
+    status TEXT NOT NULL
+        CHECK (status IN ('AWAITING_HUMAN_REVIEW', 'COMPLETED')),
+    result_json TEXT,
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_investigations_case
+    ON investigations(case_id, status);
+
 CREATE TABLE IF NOT EXISTS reviews (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_id TEXT NOT NULL,

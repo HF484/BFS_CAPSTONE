@@ -1,21 +1,31 @@
-# FinTrust Dispute AI — Foundation
+# FinTrust Dispute AI
 
-A bank fraud and dispute investigation assistant. This phase is the service
-foundation only: FastAPI + Pydantic + SQLite, synthetic data, no LLM,
-LangGraph, Google ADK, or UI. Business logic lives in `app/services/` and
-`app/evidence/` so future agent frameworks can reuse it directly.
+A bank fraud and dispute investigation assistant: FastAPI + Pydantic +
+SQLite, synthetic data, a GenAI intake/policy layer, and a LangGraph
+investigation workflow with mandatory human review. Business logic lives
+in `app/services/`, `app/evidence/` and the framework-independent
+`app/investigation/` layer — the API routes are thin, and the runtime
+interface is designed to be reused by Google ADK.
 
 ## Layout
 
 ```
 app/
   main.py            FastAPI app — thin routes only
-  config.py          env config (FINTRUST_TOKENS, FINTRUST_DB_PATH)
+  config.py          env config (tokens, db paths, model + policy settings)
   auth.py            demo bearer auth, customer/analyst roles
   schemas.py         Pydantic models + enums
   db.py              SQLite DDL + append-only audit triggers
-  services/          cases, reconciliation, audit, seed (framework-agnostic)
+  services/          cases, reconciliation, intake, audit, seed (framework-agnostic)
   evidence/          four read-only evidence tools + PolicyProvider interface
+  genai/             model interface: Gemini implementation + deterministic fake
+  investigation/     framework-independent investigation layer:
+                     models.py     one InvestigationResult schema + API models
+                     rules.py      deterministic priority/route rules
+                     narrative.py  LLM narrative + citation validation
+                     runtime.py    InvestigationRuntime interface (LangGraph/ADK)
+                     langgraph_runtime.py  LangGraph implementation
+                     service.py    orchestration: storage, audit, review wiring
 tests/               pytest suite
 requirements.txt     pinned dependencies
 pytest.ini
@@ -66,10 +76,67 @@ Missing/invalid token → 401; right token wrong role → 403.
 | POST | `/cases/{id}/intake` | analyst | GenAI extraction of the complaint; 503 model unavailable, 502 invalid output |
 | GET | `/cases/{id}/intake` | analyst | latest stored intake result (404 if none) |
 | POST | `/cases/{id}/submit-for-review` | analyst | OPEN → PENDING_HUMAN_REVIEW (else 409) |
-| POST | `/cases/{id}/review` | analyst | `{decision: approve\|reject, rationale}`; only from PENDING_HUMAN_REVIEW; records analyst id + timestamp → REVIEWED |
+| POST | `/cases/{id}/review` | analyst | `{decision: approve\|reject, rationale}`; only from PENDING_HUMAN_REVIEW; records analyst id + timestamp → REVIEWED; resumes any paused investigation |
+| POST | `/cases/{id}/investigations` | analyst | `{runtime: "langgraph"}`; runs the investigation to the human-review gate; 409 if one is already awaiting or the case is REVIEWED |
+| GET | `/investigations/{run_id}` | analyst | investigation record + result (404 if unknown) |
 
 Review is a **routing decision only** — the service never refunds, freezes
 funds, or determines fraud.
+
+## Investigation workflow (`app/investigation/`)
+
+`POST /cases/{id}/investigations` runs a full investigation up to — and
+paused at — a mandatory human-review gate. The framework-independent
+layer is shared by all runtimes (LangGraph today, Google ADK next):
+
+- **`InvestigationResult`** — one schema: runtime, model backend, intake
+  version, checks from all four evidence sources, indicators,
+  contradictions/missing/unavailable evidence lists, policy citations,
+  evidence IDs, review priority with reasons, recommended route,
+  narrative, and `human_review_required` (always true). No fraud verdict,
+  refund, or freeze fields exist.
+- **Deterministic priority/route rules** (`rules.py`, same for every
+  runtime; the LLM never influences them):
+  - **HIGH** if any of — R1: transaction location differs from the
+    customer-reported location; R2: any check `CONTRADICTS` the statement;
+    R3: any evidence source was `UNAVAILABLE`; R4: transaction device
+    unrecognized; R5: authentication failed or never confirmed
+  - **MEDIUM** if no HIGH trigger fired but any evidence is `MISSING` (R6)
+  - **LOW** otherwise
+  - Route: HIGH → `EXPEDITED_HUMAN_REVIEW`, otherwise
+    `STANDARD_HUMAN_REVIEW`. Human review is always required either way.
+- **Narrative** — the LLM only writes prose. Every identifier-like token
+  it emits must be a real evidence ID of this investigation (or the
+  case/transaction ID); invented citations invalidate the draft and a
+  deterministic template narrative is used instead
+  (`narrative_warnings` records why).
+
+### LangGraph runtime
+
+Nodes (explicit typed state, linear):
+`complaint_intake → transaction_device_evidence → risk_and_history →
+policy_retrieval → report_recommendation → human_review`.
+
+- State is checkpointed with a persistent **SQLite checkpointer**
+  (`FINTRUST_CHECKPOINT_DB_PATH`, default `./checkpoints.db`);
+  `thread_id == run_id`, so a paused run **resumes correctly after an
+  application restart** — the graph is recompiled against the same
+  checkpoint file on every operation.
+- `human_review` calls `interrupt()` as its first statement with no side
+  effects inside the node. Evidence-access audits and intake records are
+  written only in pre-interrupt nodes (which never re-run), and the
+  service layer persists completion exactly once — so **resuming never
+  duplicates audit events**.
+- Only an analyst approve/reject through the existing review endpoint
+  resumes the run: the endpoint validates the normal review rules first,
+  then builds the resume payload **from the stored review record**.
+  Complaint text and model output can never reach the resume channel.
+- Tool or model outages degrade the report (`UNAVAILABLE` checks, no
+  intake version, template narrative) but the flow always arrives at the
+  human-review gate.
+
+Verdict logic itself is the same `evaluate_checks()` pure function the
+reconciliation endpoint uses — no duplicated business rules.
 
 ## Evidence tools (read-only)
 
@@ -182,7 +249,9 @@ allegations; the duplicate check is `NOT_APPLICABLE` otherwise.
 
 `audit_events` records: `case_created`, `evidence_accessed` (per tool,
 including policy retrieval method/score), `reconciliation_run`,
-`intake_run`, `intake_failed`, `submitted_for_review`, `reviewed`. No
+`intake_run`, `intake_failed`, `submitted_for_review`, `reviewed`,
+`investigation_started`, `investigation_completed`,
+`investigation_resume_failed`. No
 keys or tokens are ever logged. SQLite triggers
 `RAISE(ABORT)` on any UPDATE or DELETE, so the trail is append-only at the
 database level.
@@ -248,3 +317,22 @@ previously verified as legitimate — none of them is a disputed txn.
   `location_mismatch: true`, device `SUPPORTS`, authentication `MISSING`.
 - Case IDs for customer-created cases continue from `BFS-FRD-1004`.
 - `FINTRUST_DB_PATH` overrides the DB location (tests use temp files).
+- `FINTRUST_CHECKPOINT_DB_PATH` overrides the LangGraph checkpoint file
+  (tests use temp files).
+
+## Limitations
+
+- The SQLite checkpointer is local-file based; horizontal scaling would
+  need a shared checkpointer backend.
+- If the process crashes *after* a graph node's audit write but *before*
+  the next checkpoint flush, that node re-executes on recovery and the
+  audit event is written again. This window is small and visible in the
+  audit trail; fully idempotent event keys are future work.
+- If a review succeeds but the investigation resume then fails, the case
+  is REVIEWED while the investigation stays AWAITING (audited as
+  `investigation_resume_failed`); there is no retry path yet.
+- The investigation reuses the latest existing intake when present rather
+  than extracting again; force-refreshing intake per investigation is not
+  supported.
+- The narrative is prose-only advice; analysts must read the structured
+  checks — the narrative never affects priority, route, or decisions.
