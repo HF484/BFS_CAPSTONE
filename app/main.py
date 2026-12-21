@@ -4,6 +4,7 @@ Routes stay thin: auth + request parsing here, all business logic in
 app.services and app.evidence so non-HTTP frameworks can reuse it.
 """
 
+import json
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, status
@@ -185,6 +186,7 @@ def _investigation_out(row, result) -> InvestigationOut:
         runtime=row["runtime"],
         status=row["status"],
         result=result,
+        trace=json.loads(row["trace_json"] or "[]"),
         created_at=row["created_at"],
         completed_at=row["completed_at"],
     )

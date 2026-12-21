@@ -39,6 +39,9 @@ def _now() -> str:
 def _runtime_for(name: str) -> InvestigationRuntime:
     if name == "langgraph":
         return LangGraphRuntime()
+    if name == "adk":
+        from app.investigation.adk_runtime import AdkRuntime
+        return AdkRuntime()
     raise InvestigationError(f"unknown investigation runtime: {name!r}")
 
 
@@ -57,12 +60,14 @@ def _deps(
     actor: Actor,
     model: GenAIModel | None,
     registry: EvidenceRegistry | None,
+    agent_llm=None,
 ) -> InvestigationDeps:
     return InvestigationDeps(
         conn=conn,
         actor=actor,
         model=model,
         registry=registry or EvidenceRegistry(),
+        agent_llm=agent_llm,
     )
 
 
@@ -74,6 +79,7 @@ def start_investigation(
     model: GenAIModel | None = None,
     registry: EvidenceRegistry | None = None,
     model_injected: bool = False,
+    agent_llm=None,
 ) -> tuple[InvestigationResult, dict]:
     """Run a new investigation up to the human-review gate.
 
@@ -96,7 +102,7 @@ def start_investigation(
 
     runtime = _runtime_for(runtime_name)
     resolved = model if model_injected else _resolve_model()
-    deps = _deps(conn, actor, resolved, registry)
+    deps = _deps(conn, actor, resolved, registry, agent_llm)
     run_id = f"INV-{uuid.uuid4().hex[:12]}"
 
     case_dict = {k: case[k] for k in case.keys()}
@@ -108,19 +114,21 @@ def start_investigation(
     conn.commit()
 
     outcome = runtime.start(run_id, case_dict, deps)
-    conn.commit()  # evidence-access audits written inside graph nodes
+    conn.commit()  # evidence-access audits written inside the run
 
     conn.execute(
         """
         INSERT INTO investigations
-            (run_id, case_id, runtime, status, result_json, created_at)
-        VALUES (?, ?, ?, 'AWAITING_HUMAN_REVIEW', ?, ?)
+            (run_id, case_id, runtime, status, result_json, trace_json,
+             created_at)
+        VALUES (?, ?, ?, 'AWAITING_HUMAN_REVIEW', ?, ?, ?)
         """,
         (
             run_id,
             case["case_id"],
             runtime.runtime_name,
             outcome.result.model_dump_json(),
+            json.dumps(outcome.trace),
             outcome.result.created_at,
         ),
     )
@@ -185,6 +193,7 @@ def _complete_investigation(
     model: GenAIModel | None,
     registry: EvidenceRegistry | None,
     model_injected: bool,
+    agent_llm=None,
 ) -> bool:
     """Drive the runtime to completion and persist exactly once. Returns
     True when the investigation is COMPLETED afterwards. The status guard
@@ -192,7 +201,7 @@ def _complete_investigation(
     event and the commit all happen, or none of them do."""
     runtime = _runtime_for(inv_row["runtime"])
     resolved = model if model_injected else _resolve_model()
-    deps = _deps(conn, actor, resolved, registry)
+    deps = _deps(conn, actor, resolved, registry, agent_llm)
     try:
         final = runtime.resume(inv_row["run_id"], payload, deps)
     except Exception:
@@ -202,13 +211,21 @@ def _complete_investigation(
         )
         conn.commit()
         return False
+    # Merge resume-side trace events onto the stored start-side trace.
+    trace = json.loads(inv_row["trace_json"] or "[]")
+    for event in deps.trace.events:
+        event = dict(event)
+        event["seq"] = len(trace) + 1
+        trace.append(event)
     conn.execute(
         """
         UPDATE investigations
-        SET status = 'COMPLETED', result_json = ?, completed_at = ?
+        SET status = 'COMPLETED', result_json = ?, completed_at = ?,
+            trace_json = ?
         WHERE run_id = ? AND status = 'AWAITING_HUMAN_REVIEW'
         """,
-        (final.model_dump_json(), final.completed_at, inv_row["run_id"]),
+        (final.model_dump_json(), final.completed_at, json.dumps(trace),
+         inv_row["run_id"]),
     )
     if conn.execute("SELECT changes()").fetchone()[0] == 0:
         # The WHERE-status guard matched nothing: a concurrent retry
@@ -232,6 +249,7 @@ def resume_after_review(
     model: GenAIModel | None = None,
     registry: EvidenceRegistry | None = None,
     model_injected: bool = False,
+    agent_llm=None,
 ) -> None:
     """Resume the case's paused investigation with a decision built
     exclusively from the validated review record. Called only after the
@@ -241,7 +259,7 @@ def resume_after_review(
     if row is None:
         return
     _complete_investigation(
-        conn, actor, row, payload, model, registry, model_injected
+        conn, actor, row, payload, model, registry, model_injected, agent_llm
     )
 
 
@@ -252,6 +270,7 @@ def resume_investigation(
     model: GenAIModel | None = None,
     registry: EvidenceRegistry | None = None,
     model_injected: bool = False,
+    agent_llm=None,
 ) -> tuple[sqlite3.Row, InvestigationResult | None, bool]:
     """Idempotent retry entry point used by POST .../resume and by the
     automatic retry on GET. Returns (row, result, attempted).
@@ -267,7 +286,7 @@ def resume_investigation(
         return row, result, False
     _complete_investigation(
         conn, actor, row, _payload_from_review(review),
-        model, registry, model_injected,
+        model, registry, model_injected, agent_llm,
     )
     row, result = get_investigation(conn, run_id)
     return row, result, True

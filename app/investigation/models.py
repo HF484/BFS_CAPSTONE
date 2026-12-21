@@ -57,7 +57,7 @@ class InvestigationResult(BaseModel):
 
 
 class InvestigationCreate(BaseModel):
-    runtime: Literal["langgraph"] = "langgraph"
+    runtime: Literal["langgraph", "adk"] = "langgraph"
 
 
 class InvestigationStartOut(BaseModel):
@@ -75,6 +75,7 @@ class InvestigationOut(BaseModel):
     runtime: str
     status: str
     result: InvestigationResult | None
+    trace: list[dict[str, Any]] = []
     created_at: str
     completed_at: str | None
 
