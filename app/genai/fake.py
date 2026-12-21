@@ -51,12 +51,38 @@ class FakeGenAIModel:
                 ModelStatus.UNAVAILABLE, None, self.text_model, self.backend,
                 "fake model configured unavailable",
             )
-        text = (
-            self._scripted
-            if self._scripted is not None
-            else json.dumps(self._extract(prompt))
-        )
+        if self._scripted is not None:
+            text = self._scripted
+        elif system and "narrative paragraph" in system:
+            text = json.dumps(self._narrative(prompt))
+        else:
+            text = json.dumps(self._extract(prompt))
         return ModelResult(ModelStatus.OK, text, self.text_model, self.backend)
+
+    def _narrative(self, prompt: str) -> dict:
+        """Deterministic schema-valid narrative output: cites real allowed
+        identifiers parsed from the prompt and mentions only what it cites."""
+        allowed: list[str] = []
+        for line in prompt.splitlines():
+            if line.startswith("allowed identifiers:"):
+                allowed = [
+                    x.strip() for x in line.split(":", 1)[1].split(",") if x.strip()
+                ]
+                break
+        cited = allowed[:2]
+        if cited:
+            narrative = (
+                "The evidence for the case includes "
+                + " and ".join(cited)
+                + "; the details are in the structured checks and human "
+                "review is required."
+            )
+        else:
+            narrative = (
+                "No evidence identifiers were available; the details are in "
+                "the structured checks and human review is required."
+            )
+        return {"narrative": narrative, "cited_evidence_ids": cited}
 
     def embed(self, texts: list[str]) -> EmbedResult:
         if not self._available:

@@ -106,11 +106,13 @@ layer is shared by all runtimes (LangGraph today, Google ADK next):
   - **LOW** otherwise
   - Route: HIGH → `EXPEDITED_HUMAN_REVIEW`, otherwise
     `STANDARD_HUMAN_REVIEW`. Human review is always required either way.
-- **Narrative** — the LLM only writes prose. Every identifier-like token
-  it emits must be a real evidence ID of this investigation (or the
-  case/transaction ID); invented citations invalidate the draft and a
-  deterministic template narrative is used instead
-  (`narrative_warnings` records why).
+- **Narrative** — the LLM only writes prose, requested as structured
+  JSON `{"narrative": string, "cited_evidence_ids": [string]}` and
+  validated with Pydantic. The draft is accepted only if every cited ID
+  exists in the investigation's evidence IDs **and** every identifier
+  mentioned in the narrative is itself cited; anything else (invalid
+  shape, invented citations, uncited identifiers) falls back to the
+  deterministic template narrative — `narrative_warnings` records why.
 
 ### LangGraph runtime
 

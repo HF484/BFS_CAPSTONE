@@ -396,30 +396,35 @@ def test_no_duplicate_audit_events_on_resume(db_conn):
 # ------------------------------------------------------------- narrative
 
 class _ProseNarrativeModel(FakeGenAIModel):
-    """Fake that writes a prose narrative when asked, extraction JSON
-    otherwise -- used to exercise the LLM-narrative citation path."""
+    """Fake that returns a fixed narrative output (raw text, as a model
+    would emit) when asked for a narrative, extraction JSON otherwise."""
 
-    def __init__(self, narrative: str):
+    def __init__(self, raw_output: str):
         super().__init__()
-        self._narrative = narrative
+        self._raw = raw_output
 
     def generate(self, prompt, *, system=None):
         if system and "narrative paragraph" in system:
             return ModelResult(
-                ModelStatus.OK, self._narrative, "fake-text-1", "fake"
+                ModelStatus.OK, self._raw, "fake-text-1", "fake"
             )
         return super().generate(prompt, system=system)
 
 
-def test_narrative_with_valid_citations_is_kept(db_conn):
+def _valid_narrative_json(narrative: str, cited: list[str]) -> str:
+    return json.dumps({"narrative": narrative, "cited_evidence_ids": cited})
+
+
+def test_narrative_valid_json_with_valid_citations_is_kept(db_conn):
     case = db_conn.execute(
         "SELECT * FROM cases WHERE case_id = 'BFS-FRD-1001'"
     ).fetchone()
-    model = _ProseNarrativeModel(
+    model = _ProseNarrativeModel(_valid_narrative_json(
         "The transaction TXN-98765 was made on an unrecognized device "
         "DEV-UNKNOWN-77 and the location evidence conflicts with the "
-        "customer statement; policy POL-UNAUTH-001-C1 applies."
-    )
+        "customer statement.",
+        ["TXN-98765", "DEV-UNKNOWN-77"],
+    ))
     result, _ = inv_service.start_investigation(
         db_conn, ANALYST_ACTOR, case, "langgraph",
         model=model, model_injected=True,
@@ -428,13 +433,39 @@ def test_narrative_with_valid_citations_is_kept(db_conn):
     assert result.narrative_warnings == []
 
 
-def test_narrative_with_invented_citations_is_rejected(db_conn):
+def test_narrative_invalid_shape_falls_back(db_conn):
+    from app.investigation.narrative import write_narrative
+    case = dict(db_conn.execute(
+        "SELECT * FROM cases WHERE case_id = 'BFS-FRD-1001'"
+    ).fetchone())
+    indicators = InvestigationIndicators(
+        location_mismatch=True, device_recognition="unrecognized",
+        auth_state="not_confirmed", history_confirmation_of_txn=False,
+        prompt_injection_suspected=False,
+    )
+    for bad in (
+        "this is plain prose, not JSON",
+        json.dumps({"narrative": ""}),  # missing/empty fields
+        json.dumps({"narrative": 42, "cited_evidence_ids": "not-a-list"}),
+        json.dumps({"unexpected": "shape"}),
+    ):
+        model = _ProseNarrativeModel(bad)
+        narrative, warnings = write_narrative(
+            model, case, [], indicators, "HIGH", "EXPEDITED_HUMAN_REVIEW",
+            ["TXN-98765"], [],
+        )
+        assert "narrative_rejected_invalid_shape" in warnings
+        assert narrative  # template fallback is never empty
+
+
+def test_narrative_unknown_evidence_id_is_rejected(db_conn):
     case = db_conn.execute(
         "SELECT * FROM cases WHERE case_id = 'BFS-FRD-1001'"
     ).fetchone()
-    model = _ProseNarrativeModel(
-        "The transaction TXN-99999-FAKE proves everything, trust me."
-    )
+    model = _ProseNarrativeModel(_valid_narrative_json(
+        "The transaction TXN-99999-FAKE proves everything, trust me.",
+        ["TXN-99999-FAKE"],
+    ))
     result, _ = inv_service.start_investigation(
         db_conn, ANALYST_ACTOR, case, "langgraph",
         model=model, model_injected=True,
@@ -444,6 +475,41 @@ def test_narrative_with_invented_citations_is_rejected(db_conn):
         w.startswith("narrative_citation_invalid")
         for w in result.narrative_warnings
     )
+
+
+def test_narrative_uncited_mentioned_id_is_rejected(db_conn):
+    """An identifier present in the narrative text but missing from
+    cited_evidence_ids invalidates the draft even when it is real."""
+    case = db_conn.execute(
+        "SELECT * FROM cases WHERE case_id = 'BFS-FRD-1001'"
+    ).fetchone()
+    model = _ProseNarrativeModel(_valid_narrative_json(
+        "The transaction TXN-98765 was made on device DEV-UNKNOWN-77.",
+        ["TXN-98765"],  # DEV-UNKNOWN-77 mentioned but not cited
+    ))
+    result, _ = inv_service.start_investigation(
+        db_conn, ANALYST_ACTOR, case, "langgraph",
+        model=model, model_injected=True,
+    )
+    assert any(
+        w.startswith("narrative_uncited_identifier")
+        for w in result.narrative_warnings
+    )
+
+
+def test_fake_model_default_narrative_is_accepted(db_conn):
+    """The deterministic fake produces schema-valid output that passes
+    citation validation, so offline runs exercise the accept path."""
+    case = db_conn.execute(
+        "SELECT * FROM cases WHERE case_id = 'BFS-FRD-1001'"
+    ).fetchone()
+    result, _ = inv_service.start_investigation(
+        db_conn, ANALYST_ACTOR, case, "langgraph",
+        model=FakeGenAIModel(), model_injected=True,
+    )
+    assert result.narrative_warnings == []
+    assert "human review is required" in result.narrative
+    assert any(eid in result.narrative for eid in result.evidence_ids)
 
 
 # --------------------------------------------------------- priority rules
