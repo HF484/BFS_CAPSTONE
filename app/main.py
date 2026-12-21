@@ -10,6 +10,13 @@ from fastapi import Depends, FastAPI, HTTPException, status
 
 from app.auth import Actor, get_current_actor, require_analyst, require_customer
 from app.db import connect, init_db
+from app.investigation import service as investigations
+from app.investigation.models import (
+    InvestigationCreate,
+    InvestigationOut,
+    InvestigationStartOut,
+    ReviewResumePayload,
+)
 from app.schemas import (
     AuditEventOut,
     CaseCreate,
@@ -116,8 +123,103 @@ def review_case(
 ):
     with connect() as conn:
         try:
-            return cases.review_case(conn, actor, case_id, payload)
+            review = cases.review_case(conn, actor, case_id, payload)
         except cases.CaseNotFoundError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "case not found")
         except cases.InvalidStateError as exc:
             raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+        # The review decision is the only input that may resume a paused
+        # investigation, and it is built from the validated review record
+        # -- never from complaint text or model output.
+        investigations.resume_after_review(
+            conn,
+            actor,
+            case_id,
+            ReviewResumePayload(
+                decision=review.decision,
+                analyst_id=review.analyst_id,
+                rationale=review.rationale,
+                reviewed_at=review.reviewed_at,
+            ),
+        )
+        return review
+
+
+@app.post(
+    "/cases/{case_id}/investigations",
+    response_model=InvestigationStartOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def start_investigation(
+    case_id: str,
+    payload: InvestigationCreate,
+    actor: Actor = Depends(require_analyst),
+):
+    with connect() as conn:
+        try:
+            row = cases.fetch_case(conn, case_id)
+        except cases.CaseNotFoundError:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "case not found")
+        try:
+            result, interrupt = investigations.start_investigation(
+                conn, actor, row, payload.runtime
+            )
+        except investigations.InvestigationConflictError as exc:
+            raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
+        except investigations.InvestigationError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
+        return InvestigationStartOut(
+            run_id=result.run_id,
+            case_id=result.case_id,
+            runtime=result.runtime,
+            status=result.status,
+            interrupt=interrupt,
+            result=result,
+        )
+
+
+def _investigation_out(row, result) -> InvestigationOut:
+    return InvestigationOut(
+        run_id=row["run_id"],
+        case_id=row["case_id"],
+        runtime=row["runtime"],
+        status=row["status"],
+        result=result,
+        created_at=row["created_at"],
+        completed_at=row["completed_at"],
+    )
+
+
+@app.get("/investigations/{run_id}", response_model=InvestigationOut)
+def get_investigation(run_id: str, actor: Actor = Depends(require_analyst)):
+    with connect() as conn:
+        try:
+            row, _ = investigations.get_investigation(conn, run_id)
+        except investigations.InvestigationNotFoundError:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "investigation not found")
+        # Automatic retry: if the analyst review exists but an earlier
+        # resume failed, reading the investigation drives it forward.
+        # Idempotent -- no effect when already completed or not reviewable.
+        if row["status"] == "AWAITING_HUMAN_REVIEW":
+            investigations.resume_investigation(conn, actor, run_id)
+        row, result = investigations.get_investigation(conn, run_id)
+        return _investigation_out(row, result)
+
+
+@app.post("/investigations/{run_id}/resume", response_model=InvestigationOut)
+def resume_investigation(run_id: str, actor: Actor = Depends(require_analyst)):
+    with connect() as conn:
+        try:
+            row, _ = investigations.get_investigation(conn, run_id)
+        except investigations.InvestigationNotFoundError:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "investigation not found")
+        if row["status"] == "AWAITING_HUMAN_REVIEW" and (
+            investigations.latest_review(conn, row["case_id"]) is None
+        ):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "no analyst review exists for this case yet; the review "
+                "endpoint is the only way to provide the decision",
+            )
+        row, result, _ = investigations.resume_investigation(conn, actor, run_id)
+        return _investigation_out(row, result)

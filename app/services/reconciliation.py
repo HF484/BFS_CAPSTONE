@@ -82,37 +82,63 @@ def _fetch(
         return EvidenceResult(status=EvidenceStatus.UNAVAILABLE)
 
 
-def reconcile(
+def fetch_tool(
     conn: sqlite3.Connection,
     actor: Actor,
-    case: sqlite3.Row,
-    registry: EvidenceRegistry | None = None,
-) -> ReconciliationReport:
-    registry = registry or EvidenceRegistry()
-    fetched: dict[str, EvidenceResult] = {}
+    case,
+    registry: EvidenceRegistry,
+    name: str,
+) -> EvidenceResult:
+    """Fetch one evidence source and audit the access. Shared by the
+    reconciliation endpoint and the investigation runtimes so evidence
+    access is audited exactly once per tool per execution."""
+    tool = registry.get(name)
+    result = _fetch(conn, tool, case, tool.fetch)
+    detail = {
+        "tool": name,
+        "status": str(result.status),
+        "source_ids": result.source_ids,
+    }
+    if result.data:
+        for key in ("retrieval_method", "score", "top_score"):
+            if key in result.data:
+                detail[key] = result.data[key]
+    audit.record_event(conn, case["case_id"], actor, "evidence_accessed", detail)
+    return result
 
-    for name in ("transaction", "device", "customer_history", "policy"):
-        tool = registry.get(name)
-        result = _fetch(conn, tool, case, tool.fetch)
-        fetched[name] = result
-        detail = {
-            "tool": name,
-            "status": str(result.status),
-            "source_ids": result.source_ids,
-        }
-        if result.data:
-            for key in ("retrieval_method", "score", "top_score"):
-                if key in result.data:
-                    detail[key] = result.data[key]
-        audit.record_event(
-            conn, case["case_id"], actor, "evidence_accessed", detail
-        )
 
-    txn = fetched["transaction"]
-    device = fetched["device"]
-    history = fetched["customer_history"]
-    policy = fetched["policy"]
+def fetch_duplicate_evidence(
+    conn: sqlite3.Connection,
+    actor: Actor,
+    case,
+    registry: EvidenceRegistry,
+) -> EvidenceResult:
+    dup_tool = registry.get("transaction")
+    dup = _fetch(conn, dup_tool, case, getattr(dup_tool, "find_duplicates"))
+    audit.record_event(
+        conn,
+        case["case_id"],
+        actor,
+        "evidence_accessed",
+        {"tool": "transaction:duplicates", "status": str(dup.status),
+         "source_ids": dup.source_ids},
+    )
+    return dup
 
+
+def evaluate_checks(
+    case,
+    txn: EvidenceResult,
+    device: EvidenceResult,
+    history: EvidenceResult,
+    policy: EvidenceResult,
+    dup: EvidenceResult | None,
+) -> tuple[list[ReconciliationCheck], bool]:
+    """Pure verdict logic shared by the reconciliation endpoint and the
+    investigation runtimes. No database access, no audit writes.
+
+    Every check describes whether the *customer's statement* is consistent
+    with the evidence found -- never a fraud verdict."""
     citation = None
     if policy.status == EvidenceStatus.FOUND and policy.data:
         citation = PolicyCitation(
@@ -210,17 +236,7 @@ def reconcile(
 
     # 6. Duplicate-payment claim: a second identical transaction.
     if case["allegation_type"] == str(AllegationType.duplicate):
-        dup_tool = registry.get("transaction")
-        dup = _fetch(conn, dup_tool, case,
-                     getattr(dup_tool, "find_duplicates"))
-        audit.record_event(
-            conn,
-            case["case_id"],
-            actor,
-            "evidence_accessed",
-            {"tool": "transaction:duplicates", "status": str(dup.status),
-             "source_ids": dup.source_ids},
-        )
+        assert dup is not None  # callers must fetch duplicates for these
         checks.append(check(
             f"{statement}: duplicate transaction",
             CheckVerdict.SUPPORTS
@@ -241,6 +257,28 @@ def reconcile(
         if policy.status == EvidenceStatus.FOUND else _absent(policy),
         policy,
     ))
+
+    return checks, location_mismatch
+
+
+def reconcile(
+    conn: sqlite3.Connection,
+    actor: Actor,
+    case: sqlite3.Row,
+    registry: EvidenceRegistry | None = None,
+) -> ReconciliationReport:
+    registry = registry or EvidenceRegistry()
+    txn = fetch_tool(conn, actor, case, registry, "transaction")
+    device = fetch_tool(conn, actor, case, registry, "device")
+    history = fetch_tool(conn, actor, case, registry, "customer_history")
+    policy = fetch_tool(conn, actor, case, registry, "policy")
+    dup = None
+    if case["allegation_type"] == str(AllegationType.duplicate):
+        dup = fetch_duplicate_evidence(conn, actor, case, registry)
+
+    checks, location_mismatch = evaluate_checks(
+        case, txn, device, history, policy, dup
+    )
 
     audit.record_event(
         conn,

@@ -21,6 +21,9 @@ ANALYST = {"Authorization": "Bearer analyst-token-001"}
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv("FINTRUST_DB_PATH", str(tmp_path / "test.db"))
+    monkeypatch.setenv(
+        "FINTRUST_CHECKPOINT_DB_PATH", str(tmp_path / "checkpoints.db")
+    )
     monkeypatch.setenv("FINTRUST_TOKENS", json.dumps(TOKENS))
     # Offline-safe defaults; specific tests override as needed.
     monkeypatch.setenv("POLICY_SEARCH_METHOD", "keyword")

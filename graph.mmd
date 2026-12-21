@@ -31,6 +31,23 @@ flowchart TD
         H2 --> I[status: REVIEWED<br/>routing decision only]
     end
 
+    subgraph Investigation["Investigation workflow (runtime: langgraph)"]
+        N0[POST /cases/{id}/investigations] --> N1[complaint_intake<br/>reuse or extract<br/>outage -> unavailable]
+        N1 --> N2[transaction_device_evidence]
+        N2 --> N3[risk_and_history<br/>+ duplicate evidence]
+        N3 --> N4[policy_retrieval]
+        N4 --> N5[report_recommendation<br/>evaluate_checks shared pure logic<br/>deterministic priority R1-R6 + route<br/>LLM narrative, citations validated]
+        N5 --> N6[[human_review<br/>INTERRUPT - state checkpointed<br/>SQLite checkpointer, thread_id = run_id<br/>resumes after app restart]]
+        N6 -. "analyst approve/reject via<br/>POST /cases/{id}/review only" .-> N7[COMPLETED<br/>decision from stored review record]
+    end
+
+    N2 -.-> T
+    N2 -.-> V
+    N3 -.-> H
+    N4 -.-> P
+    H2 -.-> N6
+    N7 --> I
+
     subgraph Audit["Append-only audit trail (UPDATE/DELETE blocked by triggers)"]
         J1[case_created]
         J2[evidence_accessed<br/>+ retrieval method/score]
@@ -38,6 +55,7 @@ flowchart TD
         J4[submitted_for_review]
         J5[reviewed]
         J6[intake_run / intake_failed]
+        J7[investigation_started /<br/>investigation_completed /<br/>investigation_resume_failed<br/>never duplicated on resume]
     end
 
     B -.-> J1
@@ -46,3 +64,4 @@ flowchart TD
     G -.-> J4
     I -.-> J5
     I2 -.-> J6
+    N0 -.-> J7
