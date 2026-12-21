@@ -50,7 +50,7 @@ class InvestigationResult(BaseModel):
     narrative: str
     narrative_warnings: list[str]
     human_review_required: bool = True
-    status: Literal["AWAITING_HUMAN_REVIEW", "COMPLETED"]
+    status: Literal["AWAITING_HUMAN_REVIEW", "COMPLETED", "COMPARISON"]
     decision: dict[str, Any] | None = None  # ReviewResumePayload once reviewed
     created_at: str
     completed_at: str | None = None
@@ -58,6 +58,28 @@ class InvestigationResult(BaseModel):
 
 class InvestigationCreate(BaseModel):
     runtime: Literal["langgraph", "adk"] = "langgraph"
+
+
+class RuntimeComparison(BaseModel):
+    """One runtime's half of a compare run: the same InvestigationResult
+    the gated flow produces, plus metrics derived from its trace."""
+    runtime: str
+    result: InvestigationResult
+    steps: int
+    tool_calls: int
+    model_calls: int
+    total_latency_ms: float
+    trace: list[dict[str, Any]] = []
+
+
+class ComparisonOut(BaseModel):
+    """A compare run exercises both runtimes on the same case without the
+    human-review gate: no case status change, no review record."""
+    comparison_id: str
+    case_id: str
+    langgraph: RuntimeComparison
+    adk: RuntimeComparison
+    created_at: str
 
 
 class InvestigationStartOut(BaseModel):

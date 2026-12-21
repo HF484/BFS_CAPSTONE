@@ -13,6 +13,10 @@ from typing import Any
 from app.auth import Actor
 from app.schemas import AuditEventOut
 
+# audit_events.case_id is NOT NULL; events with no single case (e.g. the
+# case list) are recorded under this sentinel.
+UNSCOPED_CASE_ID = "-"
+
 
 def record_event(
     conn: sqlite3.Connection,

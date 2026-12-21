@@ -30,6 +30,10 @@ app/
                      adk_runtime.py        Google ADK implementation
                      adk_fake_llm.py       deterministic offline ADK model
                      service.py    orchestration: storage, audit, review wiring
+ui/                  Streamlit analyst console (HTTP API client only)
+                     app.py        six pages + banner
+                     api_client.py httpx2 client, friendly ApiError kinds
+scripts/run_demo.sh  starts the API (uvicorn) + UI (streamlit)
 tests/               pytest suite
 requirements.txt     pinned dependencies
 pytest.ini
@@ -74,7 +78,9 @@ Missing/invalid token → 401; right token wrong role → 403.
 | Method | Path | Role | Notes |
 |---|---|---|---|
 | POST | `/cases` | customer | body: `transaction_id`, `complaint_text`, `allegation_type` (`unauthorized`\|`duplicate`\|`suspicious`), `customer_reported_location` |
+| GET | `/cases` | analyst | case index (id, allegation, status, created_at); audited as `cases_listed` |
 | GET | `/cases/{id}` | customer/analyst | customer sees own cases only |
+| POST | `/cases/{id}/compare` | analyst | runs **both** runtimes on the case in comparison mode: no status change, no human-review gate, no review record; returns both results + trace metrics; audited as `comparison_run` |
 | GET | `/cases/{id}/reconciliation` | analyst | runs all four evidence tools, writes audit events |
 | GET | `/cases/{id}/audit` | analyst | append-only event list for the case |
 | POST | `/cases/{id}/intake` | analyst | GenAI extraction of the complaint; 503 model unavailable, 502 invalid output |
@@ -188,6 +194,43 @@ Both runtimes record a uniform trace per run (`trace` field on
 `{"seq", "kind": "step"|"tool_call"|"model_call", "name", "recorded_at",
 "latency_ms", "detail"}`. Tool-call detail carries `status`, `source_ids`
 and `backfilled` (ADK only).
+
+### Comparison mode
+
+`POST /cases/{id}/compare` runs the same case through both runtimes with
+`review_gate=False`: evidence is gathered, the shared report is built,
+and the result is returned with status `COMPARISON` — but there is **no
+interrupt/pause, no case status change, no review record, no
+investigations row**. The comparison is stored (`comparisons` table) and
+audited once (`comparison_run`); evidence access is still audited per
+fetch. The official investigate-and-review flow is unchanged.
+
+## Analyst console (`ui/`)
+
+A Streamlit console that talks to the HTTP API only — never the
+database or service layer. One analyst token (`FINTRUST_UI_ANALYST_TOKEN`)
+is sent as a bearer header; it never appears on screen or in error
+messages. API/transport failures map to friendly messages (auth,
+forbidden, conflict, validation, unreachable) — no raw tracebacks.
+
+```bash
+scripts/run_demo.sh          # starts API on :8000 + UI on :8501
+# or separately:
+.venv/bin/python -m uvicorn app.main:app --port 8000
+FINTRUST_UI_API_URL=http://127.0.0.1:8000 \
+FINTRUST_UI_ANALYST_TOKEN=analyst-token-001 \
+    .venv/bin/python -m streamlit run ui/app.py
+```
+
+Pages: **Cases** (index via `GET /cases`), **Case detail** (complaint,
+intake marked *"AI-generated, verify against the complaint"*, the
+four-source reconciliation table + location_mismatch + policy score),
+**Investigate** (runtime choice, priority/reasons/route/narrative/
+warnings + full trace), **Human review** (approve/reject + required
+rationale; states plainly that no refund, freeze or fraud decision is
+made), **Compare** (`POST /compare` side-by-side results + trace
+metrics), **Audit** (the case's event log). A persistent banner reads
+"Synthetic data only. Decision support for a human analyst."
 
 ## Evidence tools (read-only)
 

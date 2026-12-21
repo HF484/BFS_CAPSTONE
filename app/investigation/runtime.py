@@ -38,7 +38,7 @@ class InvestigationDeps:
 @dataclass
 class RuntimeStartOutcome:
     run_id: str
-    result: InvestigationResult  # status AWAITING_HUMAN_REVIEW
+    result: InvestigationResult  # status AWAITING_HUMAN_REVIEW or COMPARISON
     interrupt_payload: dict
     trace: list[dict] = field(default_factory=list)
 
@@ -47,12 +47,22 @@ class InvestigationRuntime(Protocol):
     runtime_name: str  # persisted on the result, e.g. "langgraph"
 
     def start(
-        self, run_id: str, case: dict, deps: InvestigationDeps
+        self,
+        run_id: str,
+        case: dict,
+        deps: InvestigationDeps,
+        *,
+        review_gate: bool = True,
     ) -> RuntimeStartOutcome:
         """Execute the investigation up to the human-review gate.
 
         Must tolerate tool/model outages: unavailable evidence or models
-        degrade the report but never skip the human-review gate."""
+        degrade the report but never skip the human-review gate.
+
+        review_gate=False is comparison mode: the run stops after report
+        assembly (result status COMPARISON) with no pause, no interrupt
+        and no review channel -- used only by the compare endpoint, never
+        by the official investigation flow."""
         ...
 
     def resume(
