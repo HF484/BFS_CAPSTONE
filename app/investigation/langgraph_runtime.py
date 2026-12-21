@@ -15,9 +15,13 @@ Side-effect discipline:
   re-executes an interrupted node from its first line on resume) and has
   no side effects at all -- the service layer persists the completed
   result after the graph finishes, exactly once
+
+Deterministic business logic (intake, verdicts, priority, narrative)
+lives in app.investigation.pipeline and is shared with the ADK runtime.
 """
 
 import sqlite3
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -28,24 +32,17 @@ from typing_extensions import TypedDict
 
 from app.config import get_checkpoint_db_path
 from app.evidence import EvidenceResult
-from app.genai.injection import detect_injection
 from app.investigation.models import (
-    InvestigationIndicators,
     InvestigationResult,
     ReviewResumePayload,
-    collect_evidence_ids,
-    verdict_groups,
 )
-from app.investigation.narrative import write_narrative
-from app.investigation.rules import compute_priority
+from app.investigation.pipeline import build_result, ensure_intake
 from app.investigation.runtime import (
     InvestigationDeps,
     RuntimeStartOutcome,
 )
 from app.schemas import AllegationType, EvidenceStatus
-from app.services import intake as intake_service
 from app.services.reconciliation import (
-    evaluate_checks,
     fetch_duplicate_evidence,
     fetch_tool,
 )
@@ -96,124 +93,94 @@ class LangGraphRuntime:
 
     def _build(self, deps: InvestigationDeps):
         conn, actor, model, registry = deps.conn, deps.actor, deps.model, deps.registry
+        trace = deps.trace
+
+        def _traced_step(name, fn):
+            def wrapped(state: InvestigationState) -> dict:
+                start = time.perf_counter()
+                update = fn(state)
+                trace.record("step", name, (time.perf_counter() - start) * 1000)
+                return update
+            return wrapped
+
+        def _traced_tool(tool_name: str, fetcher):
+            start = time.perf_counter()
+            result = fetcher()
+            trace.record(
+                "tool_call", tool_name, (time.perf_counter() - start) * 1000,
+                {"status": str(result.status), "source_ids": result.source_ids},
+            )
+            return result
 
         def complaint_intake(state: InvestigationState) -> dict:
-            case = state["case"]
-            injection = detect_injection(case["complaint_text"])
-            existing = intake_service.get_intake(conn, case["case_id"])
-            if existing is not None:
-                return {
-                    "intake_version": existing.version,
-                    "intake_unavailable": False,
-                    "injection_suspected": injection,
-                }
-            try:
-                record = intake_service.run_intake(conn, actor, case, model=model)
-                return {
-                    "intake_version": record.version,
-                    "intake_unavailable": False,
-                    "injection_suspected": injection,
-                }
-            except Exception:
-                # Model down, invalid output or misconfiguration: the
-                # investigation continues -- intake is marked unavailable
-                # and human review is still mandatory.
-                return {
-                    "intake_version": None,
-                    "intake_unavailable": True,
-                    "injection_suspected": injection,
-                }
+            version, unavailable, injection = ensure_intake(
+                conn, actor, state["case"], model
+            )
+            trace.record("model_call", "intake_extraction",
+                         detail={"backend": model.backend if model else "none",
+                                 "unavailable": unavailable})
+            return {
+                "intake_version": version,
+                "intake_unavailable": unavailable,
+                "injection_suspected": injection,
+            }
 
         def transaction_device_evidence(state: InvestigationState) -> dict:
             case = state["case"]
             return {
-                "txn": _serialize(fetch_tool(conn, actor, case, registry, "transaction")),
-                "device": _serialize(fetch_tool(conn, actor, case, registry, "device")),
+                "txn": _serialize(_traced_tool(
+                    "transaction",
+                    lambda: fetch_tool(conn, actor, case, registry, "transaction"),
+                )),
+                "device": _serialize(_traced_tool(
+                    "device",
+                    lambda: fetch_tool(conn, actor, case, registry, "device"),
+                )),
             }
 
         def risk_and_history(state: InvestigationState) -> dict:
             case = state["case"]
             update: dict[str, Any] = {
-                "history": _serialize(
-                    fetch_tool(conn, actor, case, registry, "customer_history")
-                ),
+                "history": _serialize(_traced_tool(
+                    "customer_history",
+                    lambda: fetch_tool(conn, actor, case, registry, "customer_history"),
+                )),
                 "dup": None,
             }
             if case["allegation_type"] == str(AllegationType.duplicate):
-                update["dup"] = _serialize(
-                    fetch_duplicate_evidence(conn, actor, case, registry)
-                )
+                update["dup"] = _serialize(_traced_tool(
+                    "transaction:duplicates",
+                    lambda: fetch_duplicate_evidence(conn, actor, case, registry),
+                ))
             return update
 
         def policy_retrieval(state: InvestigationState) -> dict:
             return {
-                "policy": _serialize(
-                    fetch_tool(conn, actor, state["case"], registry, "policy")
-                )
+                "policy": _serialize(_traced_tool(
+                    "policy",
+                    lambda: fetch_tool(conn, actor, state["case"], registry, "policy"),
+                ))
             }
 
         def report_recommendation(state: InvestigationState) -> dict:
             case = state["case"]
-            txn = _restore(state.get("txn"))
-            device = _restore(state.get("device"))
-            history = _restore(state.get("history"))
-            policy = _restore(state.get("policy"))
-            dup = _restore(state["dup"]) if state.get("dup") else None
-
-            checks, location_mismatch = evaluate_checks(
-                case, txn, device, history, policy, dup
-            )
-
-            recognition = auth_state = None
-            if device.status == EvidenceStatus.FOUND and device.data:
-                recognition = device.data.get("recognition")
-                auth_state = device.data.get("auth_state")
-            history_confirms = bool(
-                history.status == EvidenceStatus.FOUND
-                and history.data
-                and case["transaction_id"] in (history.data.get("confirmed_txn_ids") or [])
-            )
-            indicators = InvestigationIndicators(
-                location_mismatch=location_mismatch,
-                device_recognition=recognition,
-                auth_state=auth_state,
-                history_confirmation_of_txn=history_confirms,
-                prompt_injection_suspected=bool(state.get("injection_suspected")),
-            )
-
-            priority, reasons, route = compute_priority(checks, indicators)
-            evidence_ids = collect_evidence_ids(checks)
-            citations = [c.policy for c in checks if c.policy]
-            unique_citations = list({c.chunk_id: c for c in citations}.values())
-            contradictions, missing, unavailable = verdict_groups(checks)
-
-            narrative, warnings = write_narrative(
-                model, case, checks, indicators, priority, route,
-                evidence_ids, unique_citations,
-            )
-
-            result = InvestigationResult(
+            result = build_result(
                 run_id=state["run_id"],
-                case_id=case["case_id"],
-                runtime=self.runtime_name,
-                backend=model.backend if model is not None else "unavailable",
+                runtime_name=self.runtime_name,
+                case=case,
                 intake_version=state.get("intake_version"),
-                checks=checks,
-                indicators=indicators,
-                contradictions=contradictions,
-                missing_evidence=missing,
-                unavailable_evidence=unavailable,
-                policy_citations=unique_citations,
-                evidence_ids=evidence_ids,
-                review_priority=priority,
-                priority_reasons=reasons,
-                recommended_route=route,
-                narrative=narrative,
-                narrative_warnings=warnings,
-                human_review_required=True,
-                status="AWAITING_HUMAN_REVIEW",
-                created_at=_now(),
+                backend=model.backend if model is not None else "unavailable",
+                injection_suspected=bool(state.get("injection_suspected")),
+                txn=_restore(state.get("txn")),
+                device=_restore(state.get("device")),
+                history=_restore(state.get("history")),
+                policy=_restore(state.get("policy")),
+                dup=_restore(state["dup"]) if state.get("dup") else None,
+                model=model,
             )
+            trace.record("model_call", "narrative",
+                         detail={"backend": model.backend if model else "none",
+                                 "warnings": result.narrative_warnings})
             return {
                 "report": result.model_dump(mode="json"),
                 "status": "AWAITING_HUMAN_REVIEW",
@@ -225,6 +192,7 @@ class LangGraphRuntime:
             # with side effects may precede it. The node itself writes
             # nothing -- the service layer persists completion once.
             report = state["report"]
+            trace.record("step", "human_review_interrupt")
             decision = interrupt(
                 {
                     "case_id": state["case"]["case_id"],
@@ -240,11 +208,15 @@ class LangGraphRuntime:
             return {"decision": decision.model_dump(), "status": "COMPLETED"}
 
         graph = StateGraph(InvestigationState)
-        graph.add_node("complaint_intake", complaint_intake)
-        graph.add_node("transaction_device_evidence", transaction_device_evidence)
-        graph.add_node("risk_and_history", risk_and_history)
-        graph.add_node("policy_retrieval", policy_retrieval)
-        graph.add_node("report_recommendation", report_recommendation)
+        graph.add_node("complaint_intake", _traced_step("complaint_intake", complaint_intake))
+        graph.add_node("transaction_device_evidence",
+                       _traced_step("transaction_device_evidence", transaction_device_evidence))
+        graph.add_node("risk_and_history",
+                       _traced_step("risk_and_history", risk_and_history))
+        graph.add_node("policy_retrieval",
+                       _traced_step("policy_retrieval", policy_retrieval))
+        graph.add_node("report_recommendation",
+                       _traced_step("report_recommendation", report_recommendation))
         graph.add_node("human_review", human_review)
         graph.add_edge(START, "complaint_intake")
         graph.add_edge("complaint_intake", "transaction_device_evidence")
@@ -280,6 +252,7 @@ class LangGraphRuntime:
             run_id=run_id,
             result=InvestigationResult(**report),
             interrupt_payload=dict(interrupts[0].value),
+            trace=deps.trace.events,
         )
 
     def resume(
@@ -299,6 +272,7 @@ class LangGraphRuntime:
                 )
             if snapshot.next:
                 # still paused at the human-review gate: really resume
+                deps.trace.record("step", "human_review_resume")
                 final = graph.invoke(
                     Command(resume=decision.model_dump()), config
                 )

@@ -7,24 +7,32 @@ resumed with a validated analyst decision.
 """
 
 import sqlite3
-from dataclasses import dataclass
-from typing import Protocol
+from dataclasses import dataclass, field
+from typing import Any, Protocol
 
 from app.auth import Actor
 from app.genai.base import GenAIModel
 from app.investigation.models import InvestigationResult, ReviewResumePayload
+from app.investigation.trace import TraceRecorder
 from app.services.reconciliation import EvidenceRegistry
 
 
 @dataclass
 class InvestigationDeps:
     """Everything a runtime needs beyond the case itself. Passed per
-    invocation so tests can inject outages (broken tool, dead model)."""
+    invocation so tests can inject outages (broken tool, dead model).
+
+    model: the shared GenAIModel used for intake and the deterministic
+    narrative. agent_llm: an agent-framework model instance (e.g. an ADK
+    BaseLlm) injected by tests; None means resolve from the environment.
+    """
 
     conn: sqlite3.Connection
     actor: Actor
     model: GenAIModel | None
     registry: EvidenceRegistry
+    agent_llm: Any | None = None
+    trace: TraceRecorder = field(default_factory=TraceRecorder)
 
 
 @dataclass
@@ -32,6 +40,7 @@ class RuntimeStartOutcome:
     run_id: str
     result: InvestigationResult  # status AWAITING_HUMAN_REVIEW
     interrupt_payload: dict
+    trace: list[dict] = field(default_factory=list)
 
 
 class InvestigationRuntime(Protocol):

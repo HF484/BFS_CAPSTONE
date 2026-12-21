@@ -31,21 +31,38 @@ flowchart TD
         H2 --> I[status: REVIEWED<br/>routing decision only]
     end
 
-    subgraph Investigation["Investigation workflow (runtime: langgraph)"]
-        N0[POST /cases/{id}/investigations] --> N1[complaint_intake<br/>reuse or extract<br/>outage -> unavailable]
-        N1 --> N2[transaction_device_evidence]
-        N2 --> N3[risk_and_history<br/>+ duplicate evidence]
-        N3 --> N4[policy_retrieval]
-        N4 --> N5[report_recommendation<br/>evaluate_checks shared pure logic<br/>deterministic priority R1-R6 + route<br/>LLM narrative, citations validated]
-        N5 --> N6[[human_review<br/>INTERRUPT - state checkpointed<br/>SQLite checkpointer, thread_id = run_id<br/>resumes after app restart]]
+    subgraph Investigation["Investigation workflow (runtime: langgraph | adk)"]
+        N0[POST /cases/{id}/investigations] --> N1[complaint_intake<br/>deterministic - reuse or extract<br/>outage -> unavailable]
+
+        subgraph LG["runtime: langgraph - fixed node order"]
+            N1 --> N2[transaction_device_evidence]
+            N2 --> N3[risk_and_history<br/>+ duplicate evidence]
+            N3 --> N4[policy_retrieval]
+            N4 --> N5[report_recommendation<br/>shared pipeline: evaluate_checks<br/>deterministic priority R1-R6 + route<br/>LLM narrative, citations validated]
+            N5 --> N6[[human_review<br/>INTERRUPT - state checkpointed<br/>SQLite checkpointer, thread_id = run_id<br/>resumes after app restart]]
+        end
+
+        subgraph ADK["runtime: adk - LLM agent picks tool order"]
+            N1 --> A1[LlmAgent calls read-only<br/>evidence tools, any order]
+            A1 --> A2[backfill any source<br/>never called -> backfilled: true]
+            A2 --> A3[report_recommendation<br/>same shared pipeline]
+            A3 --> A4[[request_human_review<br/>require_confirmation tool<br/>adk_request_confirmation pauses run<br/>ADK session in SQLite, resumes after restart]]
+        end
+
         N6 -. "analyst approve/reject via<br/>POST /cases/{id}/review only" .-> N7[COMPLETED<br/>decision from stored review record]
+        A4 -.-> N7
     end
 
     N2 -.-> T
     N2 -.-> V
     N3 -.-> H
     N4 -.-> P
+    A1 -.-> T
+    A1 -.-> V
+    A1 -.-> H
+    A1 -.-> P
     H2 -.-> N6
+    H2 -.-> A4
     N7 --> I
 
     subgraph Audit["Append-only audit trail (UPDATE/DELETE blocked by triggers)"]

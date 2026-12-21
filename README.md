@@ -23,8 +23,12 @@ app/
                      models.py     one InvestigationResult schema + API models
                      rules.py      deterministic priority/route rules
                      narrative.py  LLM narrative + citation validation
+                     pipeline.py   shared intake + report assembly steps
+                     trace.py      uniform run trace (steps/tools/model calls)
                      runtime.py    InvestigationRuntime interface (LangGraph/ADK)
                      langgraph_runtime.py  LangGraph implementation
+                     adk_runtime.py        Google ADK implementation
+                     adk_fake_llm.py       deterministic offline ADK model
                      service.py    orchestration: storage, audit, review wiring
 tests/               pytest suite
 requirements.txt     pinned dependencies
@@ -77,7 +81,7 @@ Missing/invalid token → 401; right token wrong role → 403.
 | GET | `/cases/{id}/intake` | analyst | latest stored intake result (404 if none) |
 | POST | `/cases/{id}/submit-for-review` | analyst | OPEN → PENDING_HUMAN_REVIEW (else 409) |
 | POST | `/cases/{id}/review` | analyst | `{decision: approve\|reject, rationale}`; only from PENDING_HUMAN_REVIEW; records analyst id + timestamp → REVIEWED; resumes any paused investigation |
-| POST | `/cases/{id}/investigations` | analyst | `{runtime: "langgraph"}`; runs the investigation to the human-review gate; 409 if one is already awaiting or the case is REVIEWED |
+| POST | `/cases/{id}/investigations` | analyst | `{runtime: "langgraph"\|"adk"}`; runs the investigation to the human-review gate; 409 if one is already awaiting or the case is REVIEWED |
 | GET | `/investigations/{run_id}` | analyst | investigation record + result (404 if unknown); auto-retries a failed resume once the review exists |
 | POST | `/investigations/{run_id}/resume` | analyst | idempotent retry of a failed resume, rebuilt from the stored review record; 409 if no review exists yet |
 
@@ -88,7 +92,7 @@ funds, or determines fraud.
 
 `POST /cases/{id}/investigations` runs a full investigation up to — and
 paused at — a mandatory human-review gate. The framework-independent
-layer is shared by all runtimes (LangGraph today, Google ADK next):
+layer is shared by both runtimes (`runtime: "langgraph"` or `"adk"`):
 
 - **`InvestigationResult`** — one schema: runtime, model backend, intake
   version, checks from all four evidence sources, indicators,
@@ -140,6 +144,50 @@ policy_retrieval → report_recommendation → human_review`.
 
 Verdict logic itself is the same `evaluate_checks()` pure function the
 reconciliation endpoint uses — no duplicated business rules.
+
+### Google ADK runtime
+
+`runtime="adk"` (`google-adk==2.16.1`) implements the same
+`InvestigationRuntime` interface and produces the same
+`InvestigationResult`. The LLM's role differs: instead of a fixed graph,
+an ADK `LlmAgent` decides the order in which to call the four read-only
+evidence tools.
+
+- **Intake is deterministic, never a tool** — `ensure_intake()` runs
+  before the agent starts; the model can neither skip nor influence it.
+- **Evidence coverage is guaranteed** — if the agent finishes without
+  calling a source, that source is fetched deterministically before the
+  report is built and marked `"backfilled": true` in the trace. `MISSING`
+  is only for data that truly does not exist, so results match LangGraph.
+- **Human review pauses via ADK tool confirmation** — the agent must call
+  `request_human_review`, a `FunctionTool` with
+  `require_confirmation=True`; the run stops at ADK's
+  `adk_request_confirmation` event. If the agent never calls it, one
+  reprompt is issued; if it still does not, the run lands in
+  `AWAITING_HUMAN_REVIEW` with mechanism `degraded_no_pause` — review can
+  never be skipped either way.
+- **Sessions persist in SQLite** (`FINTRUST_ADK_SESSION_DB_PATH`, default
+  `./adk_sessions.db`) via `DatabaseSessionService`; `session_id == run_id`,
+  so a paused run resumes after an application restart. Evidence tools
+  execute once per run — only the gated tool re-enters on resume, so no
+  audit event is ever duplicated.
+- **Model settings are shared** — the agent model resolves to an injected
+  stub, the deterministic `InvestigationFakeLlm` when
+  `GENAI_BACKEND=fake` (used by every test; no network), or the real
+  Gemini from the existing `GEMINI_API_KEY`/`GOOGLE_GENAI_USE_VERTEXAI`/
+  `GOOGLE_CLOUD_*` variables; the model name comes from
+  `GENAI_TEXT_MODEL`.
+- Only an analyst decision through the existing review endpoint answers
+  the confirmation — rebuilt from the stored review record, never from
+  complaint text or model output.
+
+### Run trace
+
+Both runtimes record a uniform trace per run (`trace` field on
+`GET /investigations/{run_id}`) for the framework comparison:
+`{"seq", "kind": "step"|"tool_call"|"model_call", "name", "recorded_at",
+"latency_ms", "detail"}`. Tool-call detail carries `status`, `source_ids`
+and `backfilled` (ADK only).
 
 ## Evidence tools (read-only)
 

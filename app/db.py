@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS investigations (
     status TEXT NOT NULL
         CHECK (status IN ('AWAITING_HUMAN_REVIEW', 'COMPLETED')),
     result_json TEXT,
+    trace_json TEXT,
     created_at TEXT NOT NULL,
     completed_at TEXT
 );
@@ -145,6 +146,18 @@ def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
         _migrate_intake_results(conn)
+        _migrate_investigations(conn)
+
+
+def _migrate_investigations(conn: sqlite3.Connection) -> None:
+    """Add trace_json to an investigations table created before run
+    tracing existed."""
+    cols = {
+        r[1]
+        for r in conn.execute("PRAGMA table_info(investigations)").fetchall()
+    }
+    if cols and "trace_json" not in cols:
+        conn.execute("ALTER TABLE investigations ADD COLUMN trace_json TEXT")
 
 
 def _migrate_intake_results(conn: sqlite3.Connection) -> None:

@@ -39,6 +39,19 @@ def get_checkpoint_db_path() -> str:
     return os.environ.get("FINTRUST_CHECKPOINT_DB_PATH", DEFAULT_CHECKPOINT_DB_PATH)
 
 
+DEFAULT_ADK_SESSION_DB_PATH = str(
+    Path(__file__).resolve().parent.parent / "adk_sessions.db"
+)
+
+
+def get_adk_session_db_url() -> str:
+    """SQLAlchemy async URL for the ADK session store."""
+    path = os.environ.get(
+        "FINTRUST_ADK_SESSION_DB_PATH", DEFAULT_ADK_SESSION_DB_PATH
+    )
+    return f"sqlite+aiosqlite:///{path}"
+
+
 def get_policy_search_method() -> str:
     """'rag' (default) or 'keyword' when explicitly configured."""
     return os.environ.get("POLICY_SEARCH_METHOD", "rag").strip().lower()

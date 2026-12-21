@@ -24,6 +24,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv(
         "FINTRUST_CHECKPOINT_DB_PATH", str(tmp_path / "checkpoints.db")
     )
+    monkeypatch.setenv(
+        "FINTRUST_ADK_SESSION_DB_PATH", str(tmp_path / "adk_sessions.db")
+    )
     monkeypatch.setenv("FINTRUST_TOKENS", json.dumps(TOKENS))
     # Offline-safe defaults; specific tests override as needed.
     monkeypatch.setenv("POLICY_SEARCH_METHOD", "keyword")
