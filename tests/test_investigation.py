@@ -501,3 +501,153 @@ def test_priority_rules_high_medium_low():
     )
     assert priority == "MEDIUM" and route == "STANDARD_HUMAN_REVIEW"
     assert any(r.startswith("R6") for r in reasons)
+
+
+# ------------------------------------------------ failed resume + retry
+
+from app.investigation.langgraph_runtime import LangGraphRuntime
+
+
+def _flaky_resume(monkeypatch):
+    """First resume attempt raises (injected outage); later ones run the
+    real implementation."""
+    original = LangGraphRuntime.resume
+    calls = {"n": 0}
+
+    def flaky(self, run_id, decision, deps):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("injected resume outage")
+        return original(self, run_id, decision, deps)
+
+    monkeypatch.setattr(LangGraphRuntime, "resume", flaky)
+    return calls
+
+
+def _audit_counts(db_conn, case_id="BFS-FRD-1001"):
+    return {
+        r["action"]: r["c"]
+        for r in db_conn.execute(
+            "SELECT action, COUNT(*) c FROM audit_events WHERE case_id = ? "
+            "GROUP BY action", (case_id,)
+        )
+    }
+
+
+def test_failed_resume_auto_retried_on_get(client, db_conn, monkeypatch):
+    _flaky_resume(monkeypatch)
+    run_id = _start(client).json()["run_id"]
+
+    # the review itself succeeds; only the resume fails
+    review = _review(client, "BFS-FRD-1001", "approve")
+    assert review.status_code == 200
+    # the GET auto-retries the failed resume and drives completion
+    stuck = client.get(f"/investigations/{run_id}", headers=ANALYST)
+    row = db_conn.execute(
+        "SELECT status FROM investigations WHERE run_id = ?", (run_id,)
+    ).fetchone()
+    assert row["status"] == "COMPLETED"
+
+    final = stuck.json()
+    assert final["result"]["decision"]["decision"] == "approve"
+    counts = _audit_counts(db_conn)
+    assert counts.get("investigation_resume_failed") == 1
+    assert counts.get("investigation_completed") == 1
+
+
+def test_failed_resume_then_manual_post_resume(client, db_conn, monkeypatch):
+    _flaky_resume(monkeypatch)
+    run_id = _start(client).json()["run_id"]
+    review = _review(client, "BFS-FRD-1001", "approve")
+    assert review.status_code == 200
+
+    # avoid GET (which auto-retries): verify stuck state straight from the DB
+    row = db_conn.execute(
+        "SELECT status FROM investigations WHERE run_id = ?", (run_id,)
+    ).fetchone()
+    assert row["status"] == "AWAITING_HUMAN_REVIEW"
+
+    before = _audit_counts(db_conn)
+    resp = client.post(f"/investigations/{run_id}/resume", headers=ANALYST)
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["status"] == "COMPLETED"
+    assert body["result"]["decision"]["decision"] == "approve"
+    assert body["result"]["decision"]["rationale"] == "analyst decision rationale"
+
+    after = _audit_counts(db_conn)
+    assert after.get("investigation_completed") == 1
+    assert after.get("evidence_accessed") == before.get("evidence_accessed")
+    assert after.get("intake_run") == before.get("intake_run")
+
+
+def test_post_resume_idempotent_when_completed(client, db_conn):
+    run_id = _start(client).json()["run_id"]
+    _review(client, "BFS-FRD-1001", "approve")
+    first = client.post(f"/investigations/{run_id}/resume", headers=ANALYST)
+    assert first.status_code == 200
+    assert first.json()["status"] == "COMPLETED"
+    before = _audit_counts(db_conn)
+    second = client.post(f"/investigations/{run_id}/resume", headers=ANALYST)
+    assert second.status_code == 200
+    assert second.json()["status"] == "COMPLETED"
+    after = _audit_counts(db_conn)
+    assert after == before  # nothing new written at all
+    assert after.get("investigation_completed") == 1
+
+
+def test_post_resume_before_review_conflicts(client):
+    run_id = _start(client).json()["run_id"]
+    resp = client.post(f"/investigations/{run_id}/resume", headers=ANALYST)
+    assert resp.status_code == 409
+    # and a review-less resume must not invent a decision
+    row = client.get(f"/investigations/{run_id}", headers=ANALYST).json()
+    assert row["status"] == "AWAITING_HUMAN_REVIEW"
+    assert row["result"]["decision"] is None
+
+
+def test_post_resume_access_control(client):
+    run_id = _start(client).json()["run_id"]
+    assert client.post(
+        f"/investigations/{run_id}/resume", headers=CUSTOMER
+    ).status_code == 403
+    assert client.post(f"/investigations/{run_id}/resume").status_code == 401
+    assert client.post(
+        "/investigations/INV-nonexistent/resume", headers=ANALYST
+    ).status_code == 404
+
+
+def test_runtime_resume_is_idempotent_at_checkpoint_level(db_conn):
+    """If the graph completes but the service crashes before persisting,
+    a retry must read back the checkpointed terminal state instead of
+    re-executing the graph."""
+    case = db_conn.execute(
+        "SELECT * FROM cases WHERE case_id = 'BFS-FRD-1001'"
+    ).fetchone()
+    model = FakeGenAIModel()
+    result, _ = inv_service.start_investigation(
+        db_conn, ANALYST_ACTOR, case, "langgraph",
+        model=model, model_injected=True,
+    )
+    run_id = result.run_id
+
+    runtime = LangGraphRuntime()
+    from app.investigation.runtime import InvestigationDeps
+    from app.services.reconciliation import EvidenceRegistry
+    deps = InvestigationDeps(
+        conn=db_conn, actor=ANALYST_ACTOR, model=model,
+        registry=EvidenceRegistry(),
+    )
+    payload = ReviewResumePayload(
+        decision="approve", analyst_id="ANALYST-001",
+        rationale="direct runtime check", reviewed_at="2026-12-20T00:00:00+00:00",
+    )
+    first = runtime.resume(run_id, payload, deps)
+    assert first.status == "COMPLETED"
+    before = _audit_counts(db_conn)
+
+    # a second resume of the same run must not fail or change anything
+    second = runtime.resume(run_id, payload, deps)
+    assert second.status == "COMPLETED"
+    assert second.decision["decision"] == "approve"
+    assert _audit_counts(db_conn) == before

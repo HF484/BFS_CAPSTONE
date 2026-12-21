@@ -285,10 +285,29 @@ class LangGraphRuntime:
     def resume(
         self, run_id: str, decision: ReviewResumePayload, deps: InvestigationDeps
     ) -> InvestigationResult:
+        """Idempotent resume. If a previous attempt already drove the graph
+        to completion (but the caller failed before persisting), the final
+        state is read back from the checkpoint instead of re-invoking --
+        the graph's terminal steps never execute twice."""
         with SqliteSaver.from_conn_string(get_checkpoint_db_path()) as saver:
             graph = self._build(deps).compile(checkpointer=saver)
-            final = graph.invoke(
-                Command(resume=decision.model_dump()), self._config(run_id)
+            config = self._config(run_id)
+            snapshot = graph.get_state(config)
+            if snapshot is None or not snapshot.values:
+                raise RuntimeError(
+                    f"no checkpointed investigation state for run {run_id}"
+                )
+            if snapshot.next:
+                # still paused at the human-review gate: really resume
+                final = graph.invoke(
+                    Command(resume=decision.model_dump()), config
+                )
+            else:
+                # graph already completed: reuse the checkpointed state
+                final = snapshot.values
+        if "decision" not in final or "report" not in final:
+            raise RuntimeError(
+                f"checkpointed investigation state for run {run_id} is incomplete"
             )
         report = dict(final["report"])
         report["decision"] = final["decision"]

@@ -159,6 +159,71 @@ def awaiting_investigation_for_case(
     ).fetchone()
 
 
+def latest_review(conn: sqlite3.Connection, case_id: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT * FROM reviews WHERE case_id = ? ORDER BY id DESC LIMIT 1",
+        (case_id,),
+    ).fetchone()
+
+
+def _payload_from_review(review: sqlite3.Row) -> ReviewResumePayload:
+    """The resume input is rebuilt exclusively from the stored review
+    record -- never from client input, complaint text or model output."""
+    return ReviewResumePayload(
+        decision=review["decision"],
+        analyst_id=review["analyst_id"],
+        rationale=review["rationale"],
+        reviewed_at=review["reviewed_at"],
+    )
+
+
+def _complete_investigation(
+    conn: sqlite3.Connection,
+    actor: Actor,
+    inv_row: sqlite3.Row,
+    payload: ReviewResumePayload,
+    model: GenAIModel | None,
+    registry: EvidenceRegistry | None,
+    model_injected: bool,
+) -> bool:
+    """Drive the runtime to completion and persist exactly once. Returns
+    True when the investigation is COMPLETED afterwards. The status guard
+    plus the atomic commit make retries safe: either the update, the audit
+    event and the commit all happen, or none of them do."""
+    runtime = _runtime_for(inv_row["runtime"])
+    resolved = model if model_injected else _resolve_model()
+    deps = _deps(conn, actor, resolved, registry)
+    try:
+        final = runtime.resume(inv_row["run_id"], payload, deps)
+    except Exception:
+        audit.record_event(
+            conn, inv_row["case_id"], actor, "investigation_resume_failed",
+            {"run_id": inv_row["run_id"]},
+        )
+        conn.commit()
+        return False
+    conn.execute(
+        """
+        UPDATE investigations
+        SET status = 'COMPLETED', result_json = ?, completed_at = ?
+        WHERE run_id = ? AND status = 'AWAITING_HUMAN_REVIEW'
+        """,
+        (final.model_dump_json(), final.completed_at, inv_row["run_id"]),
+    )
+    if conn.execute("SELECT changes()").fetchone()[0] == 0:
+        # The WHERE-status guard matched nothing: a concurrent retry
+        # already completed this run. Write nothing more.
+        conn.rollback()
+        return True
+    audit.record_event(
+        conn, inv_row["case_id"], actor, "investigation_completed",
+        {"run_id": inv_row["run_id"], "decision": payload.decision,
+         "runtime": inv_row["runtime"]},
+    )
+    conn.commit()
+    return True
+
+
 def resume_after_review(
     conn: sqlite3.Connection,
     actor: Actor,
@@ -175,29 +240,34 @@ def resume_after_review(
     row = awaiting_investigation_for_case(conn, case_id)
     if row is None:
         return
-    runtime = _runtime_for(row["runtime"])
-    resolved = model if model_injected else _resolve_model()
-    deps = _deps(conn, actor, resolved, registry)
-    try:
-        final = runtime.resume(row["run_id"], payload, deps)
-    except Exception:
-        audit.record_event(
-            conn, case_id, actor, "investigation_resume_failed",
-            {"run_id": row["run_id"]},
-        )
-        conn.commit()
-        return
-    conn.execute(
-        """
-        UPDATE investigations
-        SET status = 'COMPLETED', result_json = ?, completed_at = ?
-        WHERE run_id = ?
-        """,
-        (final.model_dump_json(), final.completed_at, row["run_id"]),
+    _complete_investigation(
+        conn, actor, row, payload, model, registry, model_injected
     )
-    audit.record_event(
-        conn, case_id, actor, "investigation_completed",
-        {"run_id": row["run_id"], "decision": payload.decision,
-         "runtime": row["runtime"]},
+
+
+def resume_investigation(
+    conn: sqlite3.Connection,
+    actor: Actor,
+    run_id: str,
+    model: GenAIModel | None = None,
+    registry: EvidenceRegistry | None = None,
+    model_injected: bool = False,
+) -> tuple[sqlite3.Row, InvestigationResult | None, bool]:
+    """Idempotent retry entry point used by POST .../resume and by the
+    automatic retry on GET. Returns (row, result, attempted).
+
+    - already COMPLETED -> no-op, returns the stored result
+    - AWAITING with a stored review -> resumes from that review record
+    - AWAITING without a review -> nothing to resume with"""
+    row, result = get_investigation(conn, run_id)
+    if row["status"] == "COMPLETED":
+        return row, result, False
+    review = latest_review(conn, row["case_id"])
+    if review is None:
+        return row, result, False
+    _complete_investigation(
+        conn, actor, row, _payload_from_review(review),
+        model, registry, model_injected,
     )
-    conn.commit()
+    row, result = get_investigation(conn, run_id)
+    return row, result, True

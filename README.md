@@ -78,7 +78,8 @@ Missing/invalid token → 401; right token wrong role → 403.
 | POST | `/cases/{id}/submit-for-review` | analyst | OPEN → PENDING_HUMAN_REVIEW (else 409) |
 | POST | `/cases/{id}/review` | analyst | `{decision: approve\|reject, rationale}`; only from PENDING_HUMAN_REVIEW; records analyst id + timestamp → REVIEWED; resumes any paused investigation |
 | POST | `/cases/{id}/investigations` | analyst | `{runtime: "langgraph"}`; runs the investigation to the human-review gate; 409 if one is already awaiting or the case is REVIEWED |
-| GET | `/investigations/{run_id}` | analyst | investigation record + result (404 if unknown) |
+| GET | `/investigations/{run_id}` | analyst | investigation record + result (404 if unknown); auto-retries a failed resume once the review exists |
+| POST | `/investigations/{run_id}/resume` | analyst | idempotent retry of a failed resume, rebuilt from the stored review record; 409 if no review exists yet |
 
 Review is a **routing decision only** — the service never refunds, freezes
 funds, or determines fraud.
@@ -328,9 +329,13 @@ previously verified as legitimate — none of them is a disputed txn.
   the next checkpoint flush, that node re-executes on recovery and the
   audit event is written again. This window is small and visible in the
   audit trail; fully idempotent event keys are future work.
-- If a review succeeds but the investigation resume then fails, the case
-  is REVIEWED while the investigation stays AWAITING (audited as
-  `investigation_resume_failed`); there is no retry path yet.
+- If a review succeeds but the investigation resume then fails, the run
+  stays AWAITING (audited as `investigation_resume_failed`) but is not
+  stuck: `POST /investigations/{run_id}/resume` retries it, and any
+  `GET /investigations/{run_id}` auto-retries once the review exists.
+  Retries are idempotent -- the completed checkpoint state is read back
+  rather than re-executed, and the completion update/audit commit
+  atomically, so the review is never applied twice.
 - The investigation reuses the latest existing intake when present rather
   than extracting again; force-refreshing intake per investigation is not
   supported.
