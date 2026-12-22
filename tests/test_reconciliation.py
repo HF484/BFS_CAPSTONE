@@ -246,19 +246,42 @@ def test_policy_found_is_informational_with_citation(client):
     assert pol["policy"]["chunk_id"] == "POL-UNAUTH-001-C1"
 
 
-def test_no_matching_policy_is_missing_not_invented(client):
-    resp = client.post(
-        "/cases",
-        json={
-            "transaction_id": "TXN-55002",
-            "complaint_text": "please look into this matter urgently",
-            "allegation_type": "duplicate",
-            "customer_reported_location": "Pune",
-        },
-        headers=CUSTOMER_2,
+def test_no_matching_policy_is_missing_not_invented(db_conn):
+    """When the retriever returns no hits the check is MISSING with only
+    retrieval metadata -- no policy text is invented. (The query is
+    built from structured intake/case fields, so a stub provider stands
+    in for 'nothing matched'.)"""
+    from app.auth import Actor
+    from app.evidence import (
+        CustomerHistoryTool,
+        DeviceEvidenceTool,
+        PolicyLookupTool,
+        TransactionEvidenceTool,
     )
-    case_id = resp.json()["case_id"]
-    report = client.get(f"/cases/{case_id}/reconciliation", headers=ANALYST).json()
+    from app.services.reconciliation import EvidenceRegistry, reconcile
+
+    class _EmptyProvider:
+        method = "keyword"
+        top_score = None
+
+        def search(self, conn, query):
+            return []
+
+    registry = EvidenceRegistry(
+        tools=(
+            TransactionEvidenceTool(),
+            DeviceEvidenceTool(),
+            CustomerHistoryTool(),
+            PolicyLookupTool(provider=_EmptyProvider()),
+        )
+    )
+    case = db_conn.execute(
+        "SELECT * FROM cases WHERE case_id = 'BFS-FRD-1001'"
+    ).fetchone()
+    report = reconcile(
+        db_conn, Actor(role="analyst", subject_id="ANALYST-001"), case,
+        registry=registry,
+    ).model_dump()
     pol = _check(report, "governing banking policy")
     assert pol["verdict"] == "MISSING"
     assert pol["policy"] is None
