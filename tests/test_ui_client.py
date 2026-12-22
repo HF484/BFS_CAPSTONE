@@ -128,4 +128,73 @@ def test_from_env_uses_env_vars(monkeypatch):
     monkeypatch.setenv("FINTRUST_UI_ANALYST_TOKEN", TOKEN)
     client = ApiClient.from_env()
     assert client._client.base_url == "http://x:1"
-    assert client._headers["Authorization"] == f"Bearer {TOKEN}"
+    assert client._analyst_headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+# ------------------------------------------------------------ customer
+
+CUST_TOKEN = "secret-customer-token-abc"
+
+
+def _cust_client(handler) -> tuple[ApiClient, list[httpx2.Request]]:
+    seen: list[httpx2.Request] = []
+
+    def spy(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request)
+        return handler(request)
+
+    return ApiClient("http://api.test", TOKEN, customer_token=CUST_TOKEN,
+                     transport=httpx2.MockTransport(spy)), seen
+
+
+def test_create_case_uses_customer_token():
+    client, seen = _cust_client(_ok({"case_id": "BFS-FRD-2001"}))
+    payload = {
+        "transaction_id": "TXN-1", "complaint_text": "hello",
+        "allegation_type": "unauthorized",
+        "customer_reported_location": "Pune",
+    }
+    out = client.create_case(payload)
+    assert out["case_id"] == "BFS-FRD-2001"
+    req = seen[0]
+    assert req.method == "POST" and req.url.path == "/cases"
+    assert req.headers["authorization"] == f"Bearer {CUST_TOKEN}"
+    assert json.loads(req.content) == payload
+
+
+def test_list_my_cases_uses_customer_token_and_mine_path():
+    client, seen = _cust_client(_ok([]))
+    client.list_my_cases()
+    req = seen[0]
+    assert req.method == "GET" and req.url.path == "/cases/mine"
+    assert req.headers["authorization"] == f"Bearer {CUST_TOKEN}"
+
+
+def test_get_my_case_uses_customer_token():
+    client, seen = _cust_client(_ok({"case_id": "BFS-FRD-2001"}))
+    client.get_my_case("BFS-FRD-2001")
+    req = seen[0]
+    assert req.url.path == "/cases/BFS-FRD-2001"
+    assert req.headers["authorization"] == f"Bearer {CUST_TOKEN}"
+
+
+def test_analyst_calls_still_use_analyst_token():
+    client, seen = _cust_client(_ok([]))
+    client.list_cases()
+    assert seen[0].headers["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_customer_call_without_token_is_friendly_config_error():
+    client, _ = _client(_ok([]))  # no customer token configured
+    with pytest.raises(ApiError) as err:
+        client.list_my_cases()
+    assert err.value.kind == "config"
+    assert CUST_TOKEN not in str(err.value)
+    assert TOKEN not in str(err.value)
+
+
+def test_from_env_reads_customer_token(monkeypatch):
+    monkeypatch.setenv("FINTRUST_UI_ANALYST_TOKEN", TOKEN)
+    monkeypatch.setenv("FINTRUST_UI_CUSTOMER_TOKEN", CUST_TOKEN)
+    client = ApiClient.from_env()
+    assert client._customer_headers["Authorization"] == f"Bearer {CUST_TOKEN}"

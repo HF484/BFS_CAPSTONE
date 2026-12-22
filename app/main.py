@@ -55,6 +55,13 @@ def list_cases(actor: Actor = Depends(require_analyst)):
         return cases.list_cases(conn, actor)
 
 
+@app.get("/cases/mine", response_model=list[CaseListItem])
+def list_my_cases(actor: Actor = Depends(require_customer)):
+    """Customer-scoped index: only the caller's own cases."""
+    with connect() as conn:
+        return cases.list_my_cases(conn, actor)
+
+
 @app.get("/cases/{case_id}", response_model=CaseOut)
 def get_case(case_id: str, actor: Actor = Depends(get_current_actor)):
     with connect() as conn:

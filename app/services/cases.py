@@ -72,6 +72,32 @@ def list_cases(
     ]
 
 
+def list_my_cases(
+    conn: sqlite3.Connection, actor: Actor
+) -> list[CaseListItem]:
+    """Customer-scoped case index: only the caller's own cases. The
+    list read is audited like the analyst index (unscoped sentinel)."""
+    rows = conn.execute(
+        "SELECT case_id, allegation_type, status, created_at FROM cases "
+        "WHERE customer_id = ? ORDER BY created_at, case_id",
+        (actor.subject_id,),
+    ).fetchall()
+    audit.record_event(
+        conn, audit.UNSCOPED_CASE_ID, actor, "cases_listed",
+        {"count": len(rows), "scope": "own"},
+    )
+    conn.commit()
+    return [
+        CaseListItem(
+            case_id=r["case_id"],
+            allegation_type=r["allegation_type"],
+            status=r["status"],
+            created_at=r["created_at"],
+        )
+        for r in rows
+    ]
+
+
 def fetch_case_for_actor(
     conn: sqlite3.Connection, actor: Actor, case_id: str
 ) -> sqlite3.Row:

@@ -15,6 +15,8 @@ trap 'kill "$API_PID" 2>/dev/null || true' EXIT
 export FINTRUST_UI_API_URL="${FINTRUST_UI_API_URL:-http://127.0.0.1:$API_PORT}"
 # Default to the seeded demo analyst token when none is configured.
 export FINTRUST_UI_ANALYST_TOKEN="${FINTRUST_UI_ANALYST_TOKEN:-analyst-token-001}"
+# Customer pages need a customer token; default to the seeded demo one.
+export FINTRUST_UI_CUSTOMER_TOKEN="${FINTRUST_UI_CUSTOMER_TOKEN:-cust-token-1024}"
 
 exec .venv/bin/python -m streamlit run ui/app.py \
     --server.port "$UI_PORT" --server.headless true

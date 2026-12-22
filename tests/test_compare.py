@@ -44,6 +44,41 @@ def test_list_cases_access_control(client):
     assert client.get("/cases").status_code == 401
 
 
+# ------------------------------------------------------------ GET /cases/mine
+
+def test_list_my_cases_returns_only_own(client):
+    """Each seed case belongs to a different customer: CUST-1024 owns
+    only BFS-FRD-1001."""
+    resp = client.get("/cases/mine", headers=CUSTOMER)
+    assert resp.status_code == 200, resp.text
+    ids = [c["case_id"] for c in resp.json()]
+    assert ids == ["BFS-FRD-1001"]
+
+
+def test_list_my_cases_other_customer(client):
+    from tests.conftest import CUSTOMER_2, CUSTOMER_3
+    resp = client.get("/cases/mine", headers=CUSTOMER_2)
+    assert resp.status_code == 200
+    assert [c["case_id"] for c in resp.json()] == ["BFS-FRD-1002"]
+    resp = client.get("/cases/mine", headers=CUSTOMER_3)
+    assert [c["case_id"] for c in resp.json()] == ["BFS-FRD-1003"]
+
+
+def test_list_my_cases_is_audited(client, db_conn):
+    client.get("/cases/mine", headers=CUSTOMER)
+    row = db_conn.execute(
+        "SELECT actor_id, detail FROM audit_events "
+        "WHERE action='cases_listed' AND actor_id='CUST-1024'"
+    ).fetchone()
+    assert row is not None
+    assert '"scope": "own"' in row["detail"]
+
+
+def test_list_my_cases_access_control(client):
+    assert client.get("/cases/mine", headers=ANALYST).status_code == 403
+    assert client.get("/cases/mine").status_code == 401
+
+
 # ------------------------------------------------------------- POST /compare
 
 def test_compare_returns_both_runtimes_and_metrics(client):
@@ -57,7 +92,10 @@ def test_compare_returns_both_runtimes_and_metrics(client):
         assert half["result"]["status"] == "COMPARISON"
         assert half["result"]["review_priority"] == "HIGH"
         assert half["result"]["recommended_route"] == "EXPEDITED_HUMAN_REVIEW"
-        assert half["steps"] >= 1 and half["tool_calls"] == 4
+        # ADK adds two read-only helper tool calls (intake record +
+        # evidence summary) on top of the four evidence fetches.
+        expected_tools = 4 if name == "langgraph" else 6
+        assert half["steps"] >= 1 and half["tool_calls"] == expected_tools
         assert half["model_calls"] >= 1
         assert half["total_latency_ms"] >= 0
         assert half["trace"]

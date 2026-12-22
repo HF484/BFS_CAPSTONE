@@ -39,7 +39,26 @@ requirements.txt     pinned dependencies
 pytest.ini
 .env.example         demo token config
 graph.mmd            Mermaid workflow diagram
+docs/                architecture, agents, engineering log, framework
+                     comparison, security, testing, demo walkthrough,
+                     live evidence, screenshots
 ```
+
+### Documentation
+
+- [ARCHITECTURE](docs/ARCHITECTURE.md) — layers, Mermaid diagram, 8-step
+  workflow, technology stack
+- [AGENTS](docs/AGENTS.md) — the six workflow agents in both runtimes
+- [DEVIN_ENGINEERING](docs/DEVIN_ENGINEERING.md) — assignments, PRs,
+  review findings, test counts
+- [FRAMEWORK_COMPARISON](docs/FRAMEWORK_COMPARISON.md) — LangGraph vs
+  ADK from live evidence
+- [SECURITY_AND_GOVERNANCE](docs/SECURITY_AND_GOVERNANCE.md) — auth,
+  human gate, audit, injection resistance
+- [TESTING](docs/TESTING.md) — test suite map and how to run
+- [DEMO_WALKTHROUGH](docs/DEMO_WALKTHROUGH.md) — guided demo with
+  screenshots (`docs/screenshots/`)
+- [evidence/](docs/evidence/README.md) — live Gemini run artifacts
 
 ## Setup
 

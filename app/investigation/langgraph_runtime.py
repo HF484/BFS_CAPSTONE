@@ -114,10 +114,12 @@ class LangGraphRuntime:
             return result
 
         def complaint_intake(state: InvestigationState) -> dict:
+            start = time.perf_counter()
             version, unavailable, injection = ensure_intake(
                 conn, actor, state["case"], model
             )
             trace.record("model_call", "intake_extraction",
+                         (time.perf_counter() - start) * 1000,
                          detail={"backend": model.backend if model else "none",
                                  "unavailable": unavailable})
             return {
@@ -165,6 +167,7 @@ class LangGraphRuntime:
 
         def report_recommendation(state: InvestigationState) -> dict:
             case = state["case"]
+            start = time.perf_counter()
             result = build_result(
                 run_id=state["run_id"],
                 runtime_name=self.runtime_name,
@@ -180,6 +183,7 @@ class LangGraphRuntime:
                 model=model,
             )
             trace.record("model_call", "narrative",
+                         (time.perf_counter() - start) * 1000,
                          detail={"backend": model.backend if model else "none",
                                  "warnings": result.narrative_warnings})
             return {
@@ -282,7 +286,11 @@ class LangGraphRuntime:
         return RuntimeStartOutcome(
             run_id=run_id,
             result=InvestigationResult(**report),
-            interrupt_payload=dict(interrupts[0].value),
+            interrupt_payload={
+                **dict(interrupts[0].value),
+                "mechanism": "langgraph_interrupt",
+                "paused_at": "human_review",
+            },
             trace=deps.trace.events,
         )
 
