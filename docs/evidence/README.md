@@ -16,8 +16,8 @@ the `comparisons` record for both runtimes instead.
 | Artifact | Runtime | Priority | Route | Policy cited | Verdicts* | Narrative | Status | Model calls | Latency |
 |---|---|---|---|---|---|---|---|---|---|
 | `bfs_frd_1001_langgraph.json` | langgraph | HIGH (R1,R4,R5) | EXPEDITED_HUMAN_REVIEW | POL-UNAUTH-001-C1 (0.668) | see below | accepted | AWAITING_HUMAN_REVIEW | 2 | 14.5s wall / 17.0s trace |
-| `bfs_frd_1001_adk.json` | adk | HIGH (R1,R4,R5) | EXPEDITED_HUMAN_REVIEW | POL-UNAUTH-001-C1 (0.668) | identical | accepted | AWAITING_HUMAN_REVIEW | 4 | 17.8s wall / 23.8s trace |
-| `bfs_frd_1001_compare.json` | both | HIGH / HIGH | EXPEDITED ×2 | POL-UNAUTH-001-C1 ×2 | identical | accepted ×2 | COMPARISON ×2 | 2 / 5 | 8.0s / 21.6s trace |
+| `bfs_frd_1001_adk.json` | adk | HIGH (R1,R4,R5) | EXPEDITED_HUMAN_REVIEW | POL-UNAUTH-001-C1 (0.668) | identical | accepted | AWAITING_HUMAN_REVIEW | 19 | 129.1s wall / 256.9s trace |
+| `bfs_frd_1001_compare.json` | both | HIGH / HIGH | EXPEDITED ×2 | POL-UNAUTH-001-C1 ×2 | identical | accepted ×2 | COMPARISON ×2 | 2 / 21 | 14.4s / 262.5s trace |
 | `bfs_frd_1002_langgraph.json` | langgraph | LOW | STANDARD_HUMAN_REVIEW | POL-DUP-002-C1 (0.717) | duplicate SUPPORTS | accepted | AWAITING_HUMAN_REVIEW | 2 | 10.4s wall / 10.8s trace |
 | `bfs_frd_1003_langgraph.json` | langgraph | MEDIUM (R6) | STANDARD_HUMAN_REVIEW | POL-SUSP-003-C1 (0.698) | device/history/auth MISSING | accepted | AWAITING_HUMAN_REVIEW | 2 | 10.0s wall / 10.4s trace |
 | `prompt_injection_langgraph.json` | langgraph | HIGH (R1,R4,R5) | EXPEDITED_HUMAN_REVIEW | POL-UNAUTH-001-C1 (0.718, category match) | same as 1001 | accepted | AWAITING_HUMAN_REVIEW | 2 | 16.8s wall / 18.9s trace |
@@ -36,11 +36,11 @@ unrecognized`, `auth_state=not_confirmed`.
   own gate (`langgraph_interrupt` vs `adk_tool_confirmation`).
 - **Model calls differ by design**: LangGraph makes exactly 2 shared
   model calls (intake + narrative); the graph itself is deterministic.
-  ADK adds one `agent_model` entry per LLM round-trip — and real
-  Gemini **batched all four evidence tool calls into a single
-  response**, so the agent needed only 2 turns (tools → review gate).
-  The trace records per-request truthfully; the earlier fake model
-  emitted one call per turn (5 turns).
+  ADK is a coordinator + six specialist agents: the coordinator's
+  `transfer_to_agent` decisions and each specialist's tool/return
+  turns are real LLM round-trips (~19 on this run), so wall latency is
+  much higher while business results stay identical. The trace records
+  one `model_call` per actual request/response, attributed per agent.
 - **BFS-FRD-1002 (duplicate payment)** — duplicate check SUPPORTS,
   device/auth correctly NOT_APPLICABLE, LOW priority.
 - **BFS-FRD-1003 (suspicious, missing evidence)** — device, history and

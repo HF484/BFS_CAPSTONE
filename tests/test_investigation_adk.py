@@ -555,7 +555,9 @@ def test_adk_trace_counts_every_llm_round_trip(db_conn):
         model=FakeGenAIModel(), model_injected=True,
         agent_llm=agent,
     )
-    assert agent.llm_calls == 5  # 4 evidence tools + 1 review-gate call
+    # coordinator + six specialists: 6 coordinator turns (one transfer
+    # each) + per-specialist tool/transfer turns + the gate call.
+    assert agent.llm_calls == 18
 
     row = db_conn.execute(
         "SELECT trace_json FROM investigations WHERE run_id = ?",
@@ -586,7 +588,8 @@ def test_adk_trace_counts_every_llm_round_trip(db_conn):
         ),
         model=FakeGenAIModel(), model_injected=True, agent_llm=agent,
     )
-    assert agent.llm_calls == 6
+    # resume adds the post-confirmation specialist turn
+    assert agent.llm_calls == 19
     row = db_conn.execute(
         "SELECT trace_json FROM investigations WHERE run_id = ?",
         (result.run_id,),
@@ -594,7 +597,7 @@ def test_adk_trace_counts_every_llm_round_trip(db_conn):
     trace = json.loads(row["trace_json"])
     agent_calls = [e for e in trace
                    if e["kind"] == "model_call" and e["name"] == "agent_model"]
-    assert len(agent_calls) == 6
+    assert len(agent_calls) == agent.llm_calls == 19
 
 
 def test_adk_session_db_file_is_used(db_conn, env):

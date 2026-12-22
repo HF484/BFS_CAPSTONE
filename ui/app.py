@@ -85,10 +85,11 @@ def _checks_table(checks: list[dict]) -> list[dict]:
 
 
 def _result_summary(result: dict) -> None:
+    # Full values in code formatting -- st.metric truncates long enums.
     cols = st.columns(3)
-    cols[0].metric("Priority", result["review_priority"])
-    cols[1].metric("Recommended route", result["recommended_route"])
-    cols[2].metric("Status", result["status"])
+    cols[0].markdown(f"**Priority**\n\n`{result['review_priority']}`")
+    cols[1].markdown(f"**Recommended route**\n\n`{result['recommended_route']}`")
+    cols[2].markdown(f"**Status**\n\n`{result['status']}`")
     if result.get("priority_reasons"):
         st.markdown("**Priority reasons**")
         for r in result["priority_reasons"]:
@@ -214,9 +215,10 @@ def page_investigate() -> None:
     if not out or out["case_id"] != case_id:
         return
     interrupt = out.get("interrupt") or {}
+    paused_at = interrupt.get("paused_at") or interrupt.get("mechanism")
+    paused = f" — paused at `{paused_at}`" if paused_at else ""
     st.success(
-        f"Run `{out['run_id']}` is **{out['status']}** — "
-        f"paused at `{interrupt.get('mechanism')}`. "
+        f"Run `{out['run_id']}` is **{out['status']}**{paused}. "
         "Only an analyst decision on the Human review page can resume it."
     )
     _result_summary(out["result"])
@@ -335,7 +337,69 @@ def page_audit() -> None:
     )
 
 
-PAGES = {
+def page_submit_complaint() -> None:
+    st.header("Submit complaint")
+    st.caption("Files a dispute complaint as the configured customer. "
+               "An analyst investigates it later — nothing is decided "
+               "automatically.")
+    with st.form("complaint_form"):
+        transaction_id = st.text_input(
+            "Transaction ID", placeholder="e.g. TXN-98765")
+        allegation = st.selectbox(
+            "Allegation type",
+            ["unauthorized", "duplicate", "suspicious"])
+        location = st.text_input(
+            "Location you reported", placeholder="e.g. Bengaluru")
+        complaint = st.text_area(
+            "Complaint", height=140,
+            placeholder="Describe what happened…")
+        submitted = st.form_submit_button("Submit complaint",
+                                          type="primary")
+    if submitted:
+        missing = [n for n, v in (
+            ("transaction ID", transaction_id),
+            ("complaint", complaint),
+            ("reported location", location),
+        ) if not v.strip()]
+        if missing:
+            st.error("Please fill in: " + ", ".join(missing) + ".")
+            return
+        out = api(client.create_case, {
+            "transaction_id": transaction_id.strip(),
+            "complaint_text": complaint.strip(),
+            "allegation_type": allegation,
+            "customer_reported_location": location.strip(),
+        })
+        if out:
+            st.success(
+                f"Complaint filed as **{out['case_id']}** — status "
+                f"`{out['status']}`. Track it on the My case status page.")
+
+
+def page_my_cases() -> None:
+    st.header("My case status")
+    cases = api(client.list_my_cases)
+    if cases is None:
+        return
+    if not cases:
+        st.info("No complaints filed yet — use Submit complaint first.")
+        return
+    st.dataframe(
+        [{"case_id": c["case_id"], "allegation": c["allegation_type"],
+          "status": c["status"], "created_at": c["created_at"]}
+         for c in cases],
+        use_container_width=True,
+    )
+    case_id = st.selectbox("View a case", [c["case_id"] for c in cases])
+    case = api(client.get_my_case, case_id)
+    if case:
+        st.markdown(f"**{case['case_id']}** — status "
+                    f"`{case['status']}`")
+        st.markdown("**Complaint**")
+        st.info(case["complaint_text"])
+
+
+ANALYST_PAGES = {
     "Cases": page_cases,
     "Case detail": page_case_detail,
     "Investigate": page_investigate,
@@ -344,6 +408,17 @@ PAGES = {
     "Audit": page_audit,
 }
 
-st.sidebar.title("Analyst")
-page = st.sidebar.radio("Page", list(PAGES))
-PAGES[page]()
+CUSTOMER_PAGES = {
+    "Submit complaint": page_submit_complaint,
+    "My case status": page_my_cases,
+}
+
+st.sidebar.title("FinTrust")
+section = st.sidebar.radio("Section", ["Customer", "Analyst"])
+if section == "Customer":
+    page = st.sidebar.radio("Page", list(CUSTOMER_PAGES))
+    CUSTOMER_PAGES[page]()
+else:
+    st.sidebar.caption("Analyst tools — decision support only.")
+    page = st.sidebar.radio("Page", list(ANALYST_PAGES))
+    ANALYST_PAGES[page]()

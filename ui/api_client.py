@@ -4,8 +4,9 @@ Configuration comes from environment variables only:
 
     FINTRUST_UI_API_URL        base URL of the FastAPI service
     FINTRUST_UI_ANALYST_TOKEN  analyst bearer token
+    FINTRUST_UI_CUSTOMER_TOKEN customer bearer token (customer pages only)
 
-The token is sent only as an Authorization header -- it is never stored
+Tokens are sent only as Authorization headers -- they are never stored
 in session state, never included in error messages, never rendered.
 
 Every transport/HTTP failure is raised as ApiError with a `kind` the UI
@@ -54,6 +55,7 @@ class ApiClient:
         self,
         base_url: str,
         analyst_token: str,
+        customer_token: str | None = None,
         transport: httpx2.BaseTransport | None = None,
     ) -> None:
         self._client = httpx2.Client(
@@ -61,7 +63,11 @@ class ApiClient:
             transport=transport,
             timeout=httpx2.Timeout(30.0),
         )
-        self._headers = {"Authorization": f"Bearer {analyst_token}"}
+        self._analyst_headers = {"Authorization": f"Bearer {analyst_token}"}
+        self._customer_headers = (
+            {"Authorization": f"Bearer {customer_token}"}
+            if customer_token else None
+        )
 
     @classmethod
     def from_env(cls) -> "ApiClient":
@@ -72,19 +78,32 @@ class ApiClient:
                 "FINTRUST_UI_ANALYST_TOKEN is not set; configure the "
                 "demo analyst token in the environment or .env.",
             )
+        customer = os.environ.get("FINTRUST_UI_CUSTOMER_TOKEN", "").strip()
         return cls(
             base_url=os.environ.get("FINTRUST_UI_API_URL", DEFAULT_API_URL),
             analyst_token=token,
+            customer_token=customer or None,
         )
 
     # -- plumbing ------------------------------------------------------
 
     def _call(
-        self, method: str, path: str, *, long: bool = False, **kw
+        self, method: str, path: str, *, long: bool = False,
+        customer: bool = False, **kw
     ) -> Any:
+        if customer:
+            if self._customer_headers is None:
+                raise ApiError(
+                    "config",
+                    "FINTRUST_UI_CUSTOMER_TOKEN is not set; the customer "
+                    "pages need it in the environment or .env.",
+                )
+            headers = self._customer_headers
+        else:
+            headers = self._analyst_headers
         try:
             resp = self._client.request(
-                method, path, headers=self._headers,
+                method, path, headers=headers,
                 timeout=LONG_TIMEOUT if long else 30.0, **kw,
             )
         except httpx2.TransportError:
@@ -154,3 +173,16 @@ class ApiClient:
 
     def compare(self, case_id: str) -> dict:
         return self._call("POST", f"/cases/{case_id}/compare", long=True)
+
+    # -- customer endpoints --------------------------------------------
+
+    def create_case(self, payload: dict) -> dict:
+        """Submit a complaint as the configured customer."""
+        return self._call("POST", "/cases", json=payload, customer=True)
+
+    def list_my_cases(self) -> list[dict]:
+        """Only the configured customer's own cases."""
+        return self._call("GET", "/cases/mine", customer=True)
+
+    def get_my_case(self, case_id: str) -> dict:
+        return self._call("GET", f"/cases/{case_id}", customer=True)

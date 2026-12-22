@@ -1,15 +1,15 @@
 {
   "meta": {
-    "generated_at": "2026-12-22T08:49:29.368362+00:00",
-    "wall_seconds": 22.84
+    "generated_at": "2026-12-22T13:26:45.269394+00:00",
+    "wall_seconds": 138.39
   },
   "comparison": {
-    "comparison_id": "CMP-dfd555f981c5",
+    "comparison_id": "CMP-1e213be5f7df",
     "case_id": "BFS-FRD-1001",
     "langgraph": {
       "runtime": "langgraph",
       "result": {
-        "run_id": "CMP-dfd555f981c5-langgraph",
+        "run_id": "CMP-1e213be5f7df-langgraph",
         "case_id": "BFS-FRD-1001",
         "runtime": "langgraph",
         "backend": "gemini",
@@ -149,8 +149,13 @@
               "section": "3.1",
               "chunk_id": "POL-UNAUTH-001-C1",
               "passage": "If a customer disputes a card payment as unauthorized, verify device recognition and authentication evidence. Where authentication was not confirmed, the claim remains consistent with the customer's statement pending analyst review.",
+              "allegation_category": "unauthorized",
+              "policy_category": "unauthorized",
+              "category_match": true,
               "retrieval_method": "rag",
-              "score": 0.6679084535786997
+              "retrieval_query": "unauthorized unauthorized payment dispute card authentication Bengaluru card Bengaluru",
+              "score": 0.7416089892504287,
+              "top_score": 0.7416089892504287
             },
             "source_ids": [
               "POL-UNAUTH-001-C1"
@@ -196,25 +201,25 @@
           "R5: authentication failed or was never confirmed"
         ],
         "recommended_route": "EXPEDITED_HUMAN_REVIEW",
-        "narrative": "The customer states that they did not make the payment and that they were in Bengaluru, with the corresponding transaction details and location reflected in TXN-98765. Device recognition supports the customer's statement, showing an unrecognized device and missing authentication under DEV-UNKNOWN-77. Customer dispute history and prior confirmations are detailed in CUST-1024, and governing banking policy regarding unauthorized transactions is noted in POL-UNAUTH-001-C1.",
+        "narrative": "In this case, the customer reported an unauthorized payment, stating they were in Bengaluru at the time of the transaction, as recorded in TXN-98765. Device recognition records associated with DEV-UNKNOWN-77 support the customer's claim, indicating the activity involved an unrecognized device with missing authentication. Dispute history and prior confirmations for the customer are tracked under CUST-1024, and governing banking policy regarding unauthorized allegations is detailed in POL-UNAUTH-001-C1.",
         "narrative_warnings": [],
         "human_review_required": true,
         "status": "COMPARISON",
         "decision": null,
-        "created_at": "2026-12-22T08:49:14.129988+00:00",
+        "created_at": "2026-12-22T13:24:34.168611+00:00",
         "completed_at": null
       },
       "steps": 6,
       "tool_calls": 4,
       "model_calls": 2,
-      "total_latency_ms": 8008.73,
+      "total_latency_ms": 14358.89,
       "trace": [
         {
           "seq": 1,
           "kind": "model_call",
           "name": "intake_extraction",
-          "recorded_at": "2026-12-22T08:49:06.646921+00:00",
-          "latency_ms": null,
+          "recorded_at": "2026-12-22T13:24:26.986398+00:00",
+          "latency_ms": 0.2,
           "detail": {
             "backend": "gemini",
             "unavailable": false
@@ -224,16 +229,16 @@
           "seq": 2,
           "kind": "step",
           "name": "complaint_intake",
-          "recorded_at": "2026-12-22T08:49:06.646940+00:00",
-          "latency_ms": 4.74,
+          "recorded_at": "2026-12-22T13:24:26.986411+00:00",
+          "latency_ms": 0.22,
           "detail": {}
         },
         {
           "seq": 3,
           "kind": "tool_call",
           "name": "transaction",
-          "recorded_at": "2026-12-22T08:49:06.648449+00:00",
-          "latency_ms": 0.22,
+          "recorded_at": "2026-12-22T13:24:26.987689+00:00",
+          "latency_ms": 0.24,
           "detail": {
             "status": "FOUND",
             "source_ids": [
@@ -245,8 +250,8 @@
           "seq": 4,
           "kind": "tool_call",
           "name": "device",
-          "recorded_at": "2026-12-22T08:49:06.648544+00:00",
-          "latency_ms": 0.08,
+          "recorded_at": "2026-12-22T13:24:26.987761+00:00",
+          "latency_ms": 0.06,
           "detail": {
             "status": "FOUND",
             "source_ids": [
@@ -258,16 +263,16 @@
           "seq": 5,
           "kind": "step",
           "name": "transaction_device_evidence",
-          "recorded_at": "2026-12-22T08:49:06.648554+00:00",
-          "latency_ms": 0.33,
+          "recorded_at": "2026-12-22T13:24:26.987768+00:00",
+          "latency_ms": 0.32,
           "detail": {}
         },
         {
           "seq": 6,
           "kind": "tool_call",
           "name": "customer_history",
-          "recorded_at": "2026-12-22T08:49:06.649817+00:00",
-          "latency_ms": 0.12,
+          "recorded_at": "2026-12-22T13:24:26.988674+00:00",
+          "latency_ms": 0.2,
           "detail": {
             "status": "FOUND",
             "source_ids": [
@@ -279,16 +284,16 @@
           "seq": 7,
           "kind": "step",
           "name": "risk_and_history",
-          "recorded_at": "2026-12-22T08:49:06.649830+00:00",
-          "latency_ms": 0.14,
+          "recorded_at": "2026-12-22T13:24:26.988688+00:00",
+          "latency_ms": 0.22,
           "detail": {}
         },
         {
           "seq": 8,
           "kind": "tool_call",
           "name": "policy",
-          "recorded_at": "2026-12-22T08:49:07.174798+00:00",
-          "latency_ms": 524.26,
+          "recorded_at": "2026-12-22T13:24:27.505881+00:00",
+          "latency_ms": 516.69,
           "detail": {
             "status": "FOUND",
             "source_ids": [
@@ -300,16 +305,16 @@
           "seq": 9,
           "kind": "step",
           "name": "policy_retrieval",
-          "recorded_at": "2026-12-22T08:49:07.174809+00:00",
-          "latency_ms": 524.28,
+          "recorded_at": "2026-12-22T13:24:27.505893+00:00",
+          "latency_ms": 516.7,
           "detail": {}
         },
         {
           "seq": 10,
           "kind": "model_call",
           "name": "narrative",
-          "recorded_at": "2026-12-22T08:49:14.130026+00:00",
-          "latency_ms": null,
+          "recorded_at": "2026-12-22T13:24:34.168652+00:00",
+          "latency_ms": 6661.97,
           "detail": {
             "backend": "gemini",
             "warnings": []
@@ -319,15 +324,15 @@
           "seq": 11,
           "kind": "step",
           "name": "report_recommendation",
-          "recorded_at": "2026-12-22T08:49:14.130103+00:00",
-          "latency_ms": 6954.56,
+          "recorded_at": "2026-12-22T13:24:34.168742+00:00",
+          "latency_ms": 6662.07,
           "detail": {}
         },
         {
           "seq": 12,
           "kind": "step",
           "name": "human_review_skipped_comparison",
-          "recorded_at": "2026-12-22T08:49:14.130796+00:00",
+          "recorded_at": "2026-12-22T13:24:34.169479+00:00",
           "latency_ms": null,
           "detail": {}
         }
@@ -336,7 +341,7 @@
     "adk": {
       "runtime": "adk",
       "result": {
-        "run_id": "CMP-dfd555f981c5-adk",
+        "run_id": "CMP-1e213be5f7df-adk",
         "case_id": "BFS-FRD-1001",
         "runtime": "adk",
         "backend": "gemini",
@@ -476,8 +481,13 @@
               "section": "3.1",
               "chunk_id": "POL-UNAUTH-001-C1",
               "passage": "If a customer disputes a card payment as unauthorized, verify device recognition and authentication evidence. Where authentication was not confirmed, the claim remains consistent with the customer's statement pending analyst review.",
+              "allegation_category": "unauthorized",
+              "policy_category": "unauthorized",
+              "category_match": true,
               "retrieval_method": "rag",
-              "score": 0.6679084535786997
+              "retrieval_query": "unauthorized unauthorized payment dispute card authentication Bengaluru card Bengaluru",
+              "score": 0.7416089892504287,
+              "top_score": 0.7416089892504287
             },
             "source_ids": [
               "POL-UNAUTH-001-C1"
@@ -523,25 +533,25 @@
           "R5: authentication failed or was never confirmed"
         ],
         "recommended_route": "EXPEDITED_HUMAN_REVIEW",
-        "narrative": "In this case, the customer disputes a transaction as unauthorized, with the transaction record and location information detailed under TXN-98765. Evidence from DEV-UNKNOWN-77 supports the claim by identifying an unrecognized device and indicates that authentication was missing. The customer's dispute history and prior confirmations are provided in CUST-1024, and governing banking policy POL-UNAUTH-001-C1 outlines the applicable review standards.",
+        "narrative": "In the case regarding an unauthorized payment allegation, transaction details and location records are documented under TXN-98765. Device analysis under DEV-UNKNOWN-77 indicates that the transaction originated from an unrecognized device and authentication was missing. The customer's dispute history and prior confirmations are recorded in CUST-1024, with the governing banking policy outlined in POL-UNAUTH-001-C1.",
         "narrative_warnings": [],
         "human_review_required": true,
         "status": "COMPARISON",
         "decision": null,
-        "created_at": "2026-12-22T08:49:29.359304+00:00",
+        "created_at": "2026-12-22T13:26:45.259429+00:00",
         "completed_at": null
       },
-      "steps": 3,
-      "tool_calls": 4,
-      "model_calls": 5,
-      "total_latency_ms": 21577.17,
+      "steps": 9,
+      "tool_calls": 6,
+      "model_calls": 21,
+      "total_latency_ms": 262497.05,
       "trace": [
         {
           "seq": 1,
           "kind": "step",
           "name": "complaint_intake",
-          "recorded_at": "2026-12-22T08:49:15.297075+00:00",
-          "latency_ms": 0.18,
+          "recorded_at": "2026-12-22T13:24:34.187510+00:00",
+          "latency_ms": 0.11,
           "detail": {
             "intake_version": 1,
             "unavailable": false
@@ -551,8 +561,8 @@
           "seq": 2,
           "kind": "model_call",
           "name": "intake_extraction",
-          "recorded_at": "2026-12-22T08:49:15.297101+00:00",
-          "latency_ms": null,
+          "recorded_at": "2026-12-22T13:24:34.187522+00:00",
+          "latency_ms": 0.12,
           "detail": {
             "backend": "gemini",
             "unavailable": false
@@ -560,10 +570,82 @@
         },
         {
           "seq": 3,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:24:36.773848+00:00",
+          "latency_ms": 2527.55,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "investigation_coordinator"
+          }
+        },
+        {
+          "seq": 4,
+          "kind": "step",
+          "name": "specialist_complaint_intake",
+          "recorded_at": "2026-12-22T13:24:39.394383+00:00",
+          "latency_ms": null,
+          "detail": {
+            "agent": "complaint_intake"
+          }
+        },
+        {
+          "seq": 5,
+          "kind": "tool_call",
+          "name": "get_intake_result",
+          "recorded_at": "2026-12-22T13:24:39.394955+00:00",
+          "latency_ms": 0.0,
+          "detail": {}
+        },
+        {
+          "seq": 6,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:24:39.406796+00:00",
+          "latency_ms": 2628.42,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "complaint_intake"
+          }
+        },
+        {
+          "seq": 7,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:25:02.933294+00:00",
+          "latency_ms": 23524.58,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "complaint_intake"
+          }
+        },
+        {
+          "seq": 8,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:25:05.289252+00:00",
+          "latency_ms": 2351.23,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "investigation_coordinator"
+          }
+        },
+        {
+          "seq": 9,
+          "kind": "step",
+          "name": "specialist_transaction_device_evidence",
+          "recorded_at": "2026-12-22T13:25:08.057610+00:00",
+          "latency_ms": null,
+          "detail": {
+            "agent": "transaction_device_evidence"
+          }
+        },
+        {
+          "seq": 10,
           "kind": "tool_call",
           "name": "get_transaction_evidence",
-          "recorded_at": "2026-12-22T08:49:18.622760+00:00",
-          "latency_ms": 0.16,
+          "recorded_at": "2026-12-22T13:25:08.058373+00:00",
+          "latency_ms": 0.11,
           "detail": {
             "status": "FOUND",
             "source_ids": [
@@ -573,11 +655,11 @@
           }
         },
         {
-          "seq": 4,
+          "seq": 11,
           "kind": "tool_call",
           "name": "get_device_evidence",
-          "recorded_at": "2026-12-22T08:49:18.627130+00:00",
-          "latency_ms": 0.17,
+          "recorded_at": "2026-12-22T13:25:08.058964+00:00",
+          "latency_ms": 0.11,
           "detail": {
             "status": "FOUND",
             "source_ids": [
@@ -587,11 +669,54 @@
           }
         },
         {
-          "seq": 5,
+          "seq": 12,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:25:08.095055+00:00",
+          "latency_ms": 2799.07,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "transaction_device_evidence"
+          }
+        },
+        {
+          "seq": 13,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:25:20.389931+00:00",
+          "latency_ms": 12291.0,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "transaction_device_evidence"
+          }
+        },
+        {
+          "seq": 14,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:25:25.131772+00:00",
+          "latency_ms": 4734.26,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "investigation_coordinator"
+          }
+        },
+        {
+          "seq": 15,
+          "kind": "step",
+          "name": "specialist_risk_indicator_customer_history",
+          "recorded_at": "2026-12-22T13:25:28.062473+00:00",
+          "latency_ms": null,
+          "detail": {
+            "agent": "risk_indicator_customer_history"
+          }
+        },
+        {
+          "seq": 16,
           "kind": "tool_call",
           "name": "get_customer_history",
-          "recorded_at": "2026-12-22T08:49:18.627655+00:00",
-          "latency_ms": 0.09,
+          "recorded_at": "2026-12-22T13:25:28.062956+00:00",
+          "latency_ms": 0.08,
           "detail": {
             "status": "FOUND",
             "source_ids": [
@@ -601,11 +726,54 @@
           }
         },
         {
-          "seq": 6,
+          "seq": 17,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:25:28.074893+00:00",
+          "latency_ms": 2937.25,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "risk_indicator_customer_history"
+          }
+        },
+        {
+          "seq": 18,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:25:48.632840+00:00",
+          "latency_ms": 20553.77,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "risk_indicator_customer_history"
+          }
+        },
+        {
+          "seq": 19,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:25:59.078499+00:00",
+          "latency_ms": 10422.48,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "investigation_coordinator"
+          }
+        },
+        {
+          "seq": 20,
+          "kind": "step",
+          "name": "specialist_banking_policy_retrieval",
+          "recorded_at": "2026-12-22T13:26:01.642038+00:00",
+          "latency_ms": null,
+          "detail": {
+            "agent": "banking_policy_retrieval"
+          }
+        },
+        {
+          "seq": 21,
           "kind": "tool_call",
           "name": "get_bank_policy",
-          "recorded_at": "2026-12-22T08:49:19.163825+00:00",
-          "latency_ms": 535.71,
+          "recorded_at": "2026-12-22T13:26:02.220276+00:00",
+          "latency_ms": 577.77,
           "detail": {
             "status": "FOUND",
             "source_ids": [
@@ -615,59 +783,156 @@
           }
         },
         {
-          "seq": 7,
+          "seq": 22,
           "kind": "model_call",
           "name": "agent_model",
-          "recorded_at": "2026-12-22T08:49:19.191607+00:00",
-          "latency_ms": 3072.48,
+          "recorded_at": "2026-12-22T13:26:02.239657+00:00",
+          "latency_ms": 3156.14,
           "detail": {
-            "model": "gemini-3.8-flash"
+            "model": "gemini-3.8-flash",
+            "agent": "banking_policy_retrieval"
           }
         },
         {
-          "seq": 8,
+          "seq": 23,
           "kind": "model_call",
           "name": "agent_model",
-          "recorded_at": "2026-12-22T08:49:21.294545+00:00",
-          "latency_ms": 2099.92,
+          "recorded_at": "2026-12-22T13:26:12.336393+00:00",
+          "latency_ms": 10092.62,
           "detail": {
-            "model": "gemini-3.8-flash"
+            "model": "gemini-3.8-flash",
+            "agent": "banking_policy_retrieval"
           }
         },
         {
-          "seq": 9,
+          "seq": 24,
           "kind": "model_call",
           "name": "agent_model",
-          "recorded_at": "2026-12-22T08:49:23.252571+00:00",
-          "latency_ms": 1956.02,
+          "recorded_at": "2026-12-22T13:26:14.753063+00:00",
+          "latency_ms": 2410.73,
           "detail": {
-            "model": "gemini-3.8-flash"
+            "model": "gemini-3.8-flash",
+            "agent": "investigation_coordinator"
           }
         },
         {
-          "seq": 10,
+          "seq": 25,
           "kind": "step",
-          "name": "agent_evidence_gathering",
-          "recorded_at": "2026-12-22T08:49:23.253449+00:00",
-          "latency_ms": 7814.6,
+          "name": "specialist_reporting_recommendation",
+          "recorded_at": "2026-12-22T13:26:16.732234+00:00",
+          "latency_ms": null,
+          "detail": {
+            "agent": "reporting_recommendation"
+          }
+        },
+        {
+          "seq": 26,
+          "kind": "tool_call",
+          "name": "get_evidence_summary",
+          "recorded_at": "2026-12-22T13:26:16.732964+00:00",
+          "latency_ms": 0.0,
           "detail": {}
         },
         {
-          "seq": 11,
+          "seq": 27,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:26:16.745756+00:00",
+          "latency_ms": 1985.18,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "reporting_recommendation"
+          }
+        },
+        {
+          "seq": 28,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:26:27.701628+00:00",
+          "latency_ms": 10951.99,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "reporting_recommendation"
+          }
+        },
+        {
+          "seq": 29,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:26:30.747746+00:00",
+          "latency_ms": 3041.6,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "investigation_coordinator"
+          }
+        },
+        {
+          "seq": 30,
+          "kind": "step",
+          "name": "specialist_human_review_compliance",
+          "recorded_at": "2026-12-22T13:26:32.833347+00:00",
+          "latency_ms": null,
+          "detail": {
+            "agent": "human_review_compliance"
+          }
+        },
+        {
+          "seq": 31,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:26:32.845996+00:00",
+          "latency_ms": 2089.67,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "human_review_compliance"
+          }
+        },
+        {
+          "seq": 32,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:26:35.064746+00:00",
+          "latency_ms": 2214.11,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "human_review_compliance"
+          }
+        },
+        {
+          "seq": 33,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T13:26:37.894002+00:00",
+          "latency_ms": 2824.51,
+          "detail": {
+            "model": "gemini-3.8-flash",
+            "agent": "investigation_coordinator"
+          }
+        },
+        {
+          "seq": 34,
+          "kind": "step",
+          "name": "agent_evidence_gathering",
+          "recorded_at": "2026-12-22T13:26:37.895583+00:00",
+          "latency_ms": 123674.66,
+          "detail": {}
+        },
+        {
+          "seq": 35,
           "kind": "step",
           "name": "report_recommendation",
-          "recorded_at": "2026-12-22T08:49:29.359363+00:00",
-          "latency_ms": 6097.84,
+          "recorded_at": "2026-12-22T13:26:45.259472+00:00",
+          "latency_ms": 7353.96,
           "detail": {
             "warnings": []
           }
         },
         {
-          "seq": 12,
+          "seq": 36,
           "kind": "model_call",
           "name": "narrative",
-          "recorded_at": "2026-12-22T08:49:29.359377+00:00",
-          "latency_ms": null,
+          "recorded_at": "2026-12-22T13:26:45.259482+00:00",
+          "latency_ms": 7353.97,
           "detail": {
             "backend": "gemini",
             "warnings": []
@@ -675,6 +940,6 @@
         }
       ]
     },
-    "created_at": "2026-12-22T08:49:29.359473+00:00"
+    "created_at": "2026-12-22T13:26:45.259797+00:00"
   }
 }
