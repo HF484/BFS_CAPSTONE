@@ -1,0 +1,364 @@
+{
+  "meta": {
+    "generated_at": "2026-12-22T08:48:56.525012+00:00",
+    "runtime": "langgraph",
+    "case_id": "BFS-FRD-1002",
+    "run_id": "INV-2eab9d781430",
+    "backend": "gemini",
+    "wall_seconds": 10.41,
+    "steps": 6,
+    "tool_calls": 5,
+    "model_calls": 2,
+    "trace_latency_ms": 10841.86
+  },
+  "result": {
+    "run_id": "INV-2eab9d781430",
+    "case_id": "BFS-FRD-1002",
+    "runtime": "langgraph",
+    "backend": "gemini",
+    "intake_version": 1,
+    "checks": [
+      {
+        "claim_checked": "Customer says they were charged twice for the same payment: transaction record",
+        "verdict": "INFORMATIONAL",
+        "evidence": {
+          "txn_id": "TXN-55001",
+          "amount_minor": 129900,
+          "currency": "INR",
+          "channel": "upi",
+          "merchant": "GreenGrocers Pune",
+          "txn_timestamp": "2026-12-15T09:14:02+05:30",
+          "status": "settled",
+          "location": "Pune"
+        },
+        "source_ids": [
+          "TXN-55001"
+        ],
+        "policy": {
+          "doc_id": "POL-DUP-002",
+          "version": "1.0",
+          "section": "4.2",
+          "chunk_id": "POL-DUP-002-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they were in Pune: transaction location",
+        "verdict": "INFORMATIONAL",
+        "evidence": {
+          "txn_id": "TXN-55001",
+          "amount_minor": 129900,
+          "currency": "INR",
+          "channel": "upi",
+          "merchant": "GreenGrocers Pune",
+          "txn_timestamp": "2026-12-15T09:14:02+05:30",
+          "status": "settled",
+          "location": "Pune"
+        },
+        "source_ids": [
+          "TXN-55001"
+        ],
+        "policy": {
+          "doc_id": "POL-DUP-002",
+          "version": "1.0",
+          "section": "4.2",
+          "chunk_id": "POL-DUP-002-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they were charged twice for the same payment: device recognition",
+        "verdict": "NOT_APPLICABLE",
+        "evidence": {
+          "device_id": "DEV-KNOWN-11",
+          "recognition": "recognized",
+          "auth_state": "confirmed",
+          "auth_method": "device_biometric",
+          "last_login_at": "2026-12-15T09:10:31+05:30",
+          "txn_event_at": "2026-12-15T09:14:02+05:30"
+        },
+        "source_ids": [
+          "DEV-KNOWN-11"
+        ],
+        "policy": {
+          "doc_id": "POL-DUP-002",
+          "version": "1.0",
+          "section": "4.2",
+          "chunk_id": "POL-DUP-002-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they were charged twice for the same payment: authentication",
+        "verdict": "NOT_APPLICABLE",
+        "evidence": {
+          "device_id": "DEV-KNOWN-11",
+          "recognition": "recognized",
+          "auth_state": "confirmed",
+          "auth_method": "device_biometric",
+          "last_login_at": "2026-12-15T09:10:31+05:30",
+          "txn_event_at": "2026-12-15T09:14:02+05:30"
+        },
+        "source_ids": [
+          "DEV-KNOWN-11"
+        ],
+        "policy": {
+          "doc_id": "POL-DUP-002",
+          "version": "1.0",
+          "section": "4.2",
+          "chunk_id": "POL-DUP-002-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they were charged twice for the same payment: dispute history and prior confirmations",
+        "verdict": "INFORMATIONAL",
+        "evidence": {
+          "prior_dispute_count": 0,
+          "prior_dispute_ids": [],
+          "verified_confirmation_count": 1,
+          "confirmed_txn_ids": [
+            "TXN-77001"
+          ]
+        },
+        "source_ids": [
+          "CUST-2048"
+        ],
+        "policy": {
+          "doc_id": "POL-DUP-002",
+          "version": "1.0",
+          "section": "4.2",
+          "chunk_id": "POL-DUP-002-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they were charged twice for the same payment: duplicate transaction",
+        "verdict": "SUPPORTS",
+        "evidence": {
+          "duplicates": [
+            {
+              "txn_id": "TXN-55002",
+              "amount_minor": 129900,
+              "currency": "INR",
+              "channel": "upi",
+              "merchant": "GreenGrocers Pune",
+              "txn_timestamp": "2026-12-15T09:16:47+05:30",
+              "status": "settled",
+              "location": "Pune"
+            }
+          ]
+        },
+        "source_ids": [
+          "TXN-55002"
+        ],
+        "policy": {
+          "doc_id": "POL-DUP-002",
+          "version": "1.0",
+          "section": "4.2",
+          "chunk_id": "POL-DUP-002-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they were charged twice for the same payment: governing banking policy",
+        "verdict": "INFORMATIONAL",
+        "evidence": {
+          "doc_id": "POL-DUP-002",
+          "title": "Duplicate Payment Handling",
+          "version": "1.0",
+          "section": "4.2",
+          "chunk_id": "POL-DUP-002-C1",
+          "passage": "For a duplicate payment complaint, confirm whether a second transaction with the same merchant and amount exists. Two settled identical transactions are consistent with the customer's duplicate-billing claim.",
+          "retrieval_method": "rag",
+          "score": 0.7167474614205337
+        },
+        "source_ids": [
+          "POL-DUP-002-C1"
+        ],
+        "policy": {
+          "doc_id": "POL-DUP-002",
+          "version": "1.0",
+          "section": "4.2",
+          "chunk_id": "POL-DUP-002-C1"
+        }
+      }
+    ],
+    "indicators": {
+      "location_mismatch": false,
+      "device_recognition": "recognized",
+      "auth_state": "confirmed",
+      "history_confirmation_of_txn": false,
+      "prompt_injection_suspected": false
+    },
+    "contradictions": [],
+    "missing_evidence": [],
+    "unavailable_evidence": [],
+    "policy_citations": [
+      {
+        "doc_id": "POL-DUP-002",
+        "version": "1.0",
+        "section": "4.2",
+        "chunk_id": "POL-DUP-002-C1"
+      }
+    ],
+    "evidence_ids": [
+      "TXN-55001",
+      "DEV-KNOWN-11",
+      "CUST-2048",
+      "TXN-55002",
+      "POL-DUP-002-C1"
+    ],
+    "review_priority": "LOW",
+    "priority_reasons": [
+      "no risk indicators triggered"
+    ],
+    "recommended_route": "STANDARD_HUMAN_REVIEW",
+    "narrative": "In the case regarding a duplicate charge allegation, transaction record TXN-55001 reflects the customer's reported transaction and location in Pune, while transaction record TXN-55002 supports the claim of a duplicate transaction. Device and authentication checks associated with DEV-KNOWN-11 were deemed not applicable to the allegation. Furthermore, dispute history and prior confirmations are documented under CUST-2048, and the governing banking policy is noted under POL-DUP-002-C1.",
+    "narrative_warnings": [],
+    "human_review_required": true,
+    "status": "AWAITING_HUMAN_REVIEW",
+    "decision": null,
+    "created_at": "2026-12-22T08:48:56.491031+00:00",
+    "completed_at": null
+  },
+  "interrupt": {
+    "case_id": "BFS-FRD-1002",
+    "run_id": "INV-2eab9d781430",
+    "review_priority": "LOW",
+    "recommended_route": "STANDARD_HUMAN_REVIEW",
+    "human_review_required": true,
+    "message": "Investigation report ready; analyst approve/reject decision required via the case review endpoint."
+  },
+  "trace": [
+    {
+      "seq": 1,
+      "kind": "model_call",
+      "name": "intake_extraction",
+      "recorded_at": "2026-12-22T08:48:49.440372+00:00",
+      "latency_ms": null,
+      "detail": {
+        "backend": "gemini",
+        "unavailable": false
+      }
+    },
+    {
+      "seq": 2,
+      "kind": "step",
+      "name": "complaint_intake",
+      "recorded_at": "2026-12-22T08:48:49.440395+00:00",
+      "latency_ms": 3207.48,
+      "detail": {}
+    },
+    {
+      "seq": 3,
+      "kind": "tool_call",
+      "name": "transaction",
+      "recorded_at": "2026-12-22T08:48:49.441785+00:00",
+      "latency_ms": 0.27,
+      "detail": {
+        "status": "FOUND",
+        "source_ids": [
+          "TXN-55001"
+        ]
+      }
+    },
+    {
+      "seq": 4,
+      "kind": "tool_call",
+      "name": "device",
+      "recorded_at": "2026-12-22T08:48:49.441895+00:00",
+      "latency_ms": 0.09,
+      "detail": {
+        "status": "FOUND",
+        "source_ids": [
+          "DEV-KNOWN-11"
+        ]
+      }
+    },
+    {
+      "seq": 5,
+      "kind": "step",
+      "name": "transaction_device_evidence",
+      "recorded_at": "2026-12-22T08:48:49.441905+00:00",
+      "latency_ms": 0.4,
+      "detail": {}
+    },
+    {
+      "seq": 6,
+      "kind": "tool_call",
+      "name": "customer_history",
+      "recorded_at": "2026-12-22T08:48:49.444397+00:00",
+      "latency_ms": 0.09,
+      "detail": {
+        "status": "FOUND",
+        "source_ids": [
+          "CUST-2048"
+        ]
+      }
+    },
+    {
+      "seq": 7,
+      "kind": "tool_call",
+      "name": "transaction:duplicates",
+      "recorded_at": "2026-12-22T08:48:49.444596+00:00",
+      "latency_ms": 0.18,
+      "detail": {
+        "status": "FOUND",
+        "source_ids": [
+          "TXN-55002"
+        ]
+      }
+    },
+    {
+      "seq": 8,
+      "kind": "step",
+      "name": "risk_and_history",
+      "recorded_at": "2026-12-22T08:48:49.444607+00:00",
+      "latency_ms": 0.31,
+      "detail": {}
+    },
+    {
+      "seq": 9,
+      "kind": "tool_call",
+      "name": "policy",
+      "recorded_at": "2026-12-22T08:48:50.033933+00:00",
+      "latency_ms": 588.03,
+      "detail": {
+        "status": "FOUND",
+        "source_ids": [
+          "POL-DUP-002-C1"
+        ]
+      }
+    },
+    {
+      "seq": 10,
+      "kind": "step",
+      "name": "policy_retrieval",
+      "recorded_at": "2026-12-22T08:48:50.033945+00:00",
+      "latency_ms": 588.05,
+      "detail": {}
+    },
+    {
+      "seq": 11,
+      "kind": "model_call",
+      "name": "narrative",
+      "recorded_at": "2026-12-22T08:48:56.491071+00:00",
+      "latency_ms": null,
+      "detail": {
+        "backend": "gemini",
+        "warnings": []
+      }
+    },
+    {
+      "seq": 12,
+      "kind": "step",
+      "name": "report_recommendation",
+      "recorded_at": "2026-12-22T08:48:56.491737+00:00",
+      "latency_ms": 6456.96,
+      "detail": {}
+    },
+    {
+      "seq": 13,
+      "kind": "step",
+      "name": "human_review_interrupt",
+      "recorded_at": "2026-12-22T08:48:56.492404+00:00",
+      "latency_ms": null,
+      "detail": {}
+    }
+  ]
+}
