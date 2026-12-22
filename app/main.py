@@ -13,6 +13,7 @@ from app.auth import Actor, get_current_actor, require_analyst, require_customer
 from app.db import connect, init_db
 from app.investigation import service as investigations
 from app.investigation.models import (
+    ComparisonOut,
     InvestigationCreate,
     InvestigationOut,
     InvestigationStartOut,
@@ -21,6 +22,7 @@ from app.investigation.models import (
 from app.schemas import (
     AuditEventOut,
     CaseCreate,
+    CaseListItem,
     CaseOut,
     IntakeRecord,
     ReconciliationReport,
@@ -47,6 +49,12 @@ def create_case(payload: CaseCreate, actor: Actor = Depends(require_customer)):
         return cases.create_case(conn, actor, payload)
 
 
+@app.get("/cases", response_model=list[CaseListItem])
+def list_cases(actor: Actor = Depends(require_analyst)):
+    with connect() as conn:
+        return cases.list_cases(conn, actor)
+
+
 @app.get("/cases/{case_id}", response_model=CaseOut)
 def get_case(case_id: str, actor: Actor = Depends(get_current_actor)):
     with connect() as conn:
@@ -55,6 +63,18 @@ def get_case(case_id: str, actor: Actor = Depends(get_current_actor)):
         except cases.CaseNotFoundError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "case not found")
         return cases._to_out(row)
+
+
+@app.post("/cases/{case_id}/compare", response_model=ComparisonOut)
+def compare_case(case_id: str, actor: Actor = Depends(require_analyst)):
+    """Comparison mode: runs both runtimes on the same case without the
+    human-review gate -- no status change, no review record."""
+    with connect() as conn:
+        try:
+            row = cases.fetch_case(conn, case_id)
+        except cases.CaseNotFoundError:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "case not found")
+        return investigations.compare_investigations(conn, actor, row)
 
 
 @app.get("/cases/{case_id}/reconciliation", response_model=ReconciliationReport)

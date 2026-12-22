@@ -65,6 +65,20 @@ flowchart TD
     H2 -.-> A4
     N7 --> I
 
+    subgraph UI["Analyst console (Streamlit, HTTP API only)"]
+        U1[Cases / Case detail<br/>GET /cases, reconciliation, intake]
+        U2[Investigate<br/>POST investigations -> result + trace]
+        U3[Human review<br/>POST /cases/{id}/review<br/>routing only - no refund/freeze/fraud]
+        U4[Compare<br/>POST /cases/{id}/compare<br/>both runtimes, no gate,<br/>no status change]
+        U5[Audit<br/>GET /cases/{id}/audit]
+    end
+
+    U1 -.-> B
+    U2 -.-> N0
+    U3 -.-> H2
+    U4 -.-> CMP[POST /cases/{id}/compare<br/>both runtimes side-by-side<br/>status COMPARISON]
+    U5 -.-> J8[audit_events read]
+
     subgraph Audit["Append-only audit trail (UPDATE/DELETE blocked by triggers)"]
         J1[case_created]
         J2[evidence_accessed<br/>+ retrieval method/score]

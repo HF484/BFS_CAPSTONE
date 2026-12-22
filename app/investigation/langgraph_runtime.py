@@ -62,6 +62,7 @@ class InvestigationState(TypedDict, total=False):
     report: dict[str, Any]
     decision: dict[str, Any]
     status: str
+    review_gate: bool
 
 
 def _serialize(result: EvidenceResult) -> dict[str, Any]:
@@ -187,11 +188,18 @@ class LangGraphRuntime:
             }
 
         def human_review(state: InvestigationState) -> dict:
-            # interrupt() is the FIRST statement: LangGraph re-executes an
-            # interrupted node from its first line on resume, so nothing
-            # with side effects may precede it. The node itself writes
-            # nothing -- the service layer persists completion once.
+            # interrupt() is the FIRST statement of the gated path:
+            # LangGraph re-executes an interrupted node from its first
+            # line on resume, so nothing with side effects may precede
+            # it. The node itself writes nothing -- the service layer
+            # persists the completed result after the graph finishes,
+            # exactly once.
             report = state["report"]
+            if not state.get("review_gate", True):
+                # comparison mode: no gate, no interrupt, no review record
+                trace.record("step", "human_review_skipped_comparison")
+                report["status"] = "COMPARISON"
+                return {"report": report, "status": "COMPARISON"}
             trace.record("step", "human_review_interrupt")
             decision = interrupt(
                 {
@@ -234,20 +242,43 @@ class LangGraphRuntime:
     # -- runtime interface ----------------------------------------------
 
     def start(
-        self, run_id: str, case: dict, deps: InvestigationDeps
+        self,
+        run_id: str,
+        case: dict,
+        deps: InvestigationDeps,
+        *,
+        review_gate: bool = True,
     ) -> RuntimeStartOutcome:
         with SqliteSaver.from_conn_string(get_checkpoint_db_path()) as saver:
             graph = self._build(deps).compile(checkpointer=saver)
             result = graph.invoke(
-                {"run_id": run_id, "case": case}, self._config(run_id)
+                {"run_id": run_id, "case": case, "review_gate": review_gate},
+                self._config(run_id),
             )
         interrupts = result.get("__interrupt__")
+        report = result["report"]
+        if not review_gate:
+            # comparison mode: the graph ran to END without interrupting
+            if interrupts:
+                raise RuntimeError(
+                    "comparison run unexpectedly reached the review gate"
+                )
+            report["status"] = "COMPARISON"
+            return RuntimeStartOutcome(
+                run_id=run_id,
+                result=InvestigationResult(**report),
+                interrupt_payload={
+                    "run_id": run_id, "case_id": case["case_id"],
+                    "mechanism": "comparison_no_gate",
+                    "human_review_required": True,
+                },
+                trace=deps.trace.events,
+            )
         if not interrupts:
             raise RuntimeError(
                 "investigation graph completed without reaching the "
                 "human-review gate; this must never happen"
             )
-        report = result["report"]
         return RuntimeStartOutcome(
             run_id=run_id,
             result=InvestigationResult(**report),

@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from app.auth import Actor
 from app.schemas import (
     CaseCreate,
+    CaseListItem,
     CaseOut,
     CaseStatus,
     ReviewCreate,
@@ -44,6 +45,31 @@ def fetch_case(conn: sqlite3.Connection, case_id: str) -> sqlite3.Row:
     if row is None:
         raise CaseNotFoundError(case_id)
     return row
+
+
+def list_cases(
+    conn: sqlite3.Connection, actor: Actor
+) -> list[CaseListItem]:
+    """Analyst case index. The list read is itself audited (unscoped
+    sentinel since it has no single case)."""
+    rows = conn.execute(
+        "SELECT case_id, allegation_type, status, created_at FROM cases "
+        "ORDER BY created_at, case_id"
+    ).fetchall()
+    audit.record_event(
+        conn, audit.UNSCOPED_CASE_ID, actor, "cases_listed",
+        {"count": len(rows)},
+    )
+    conn.commit()
+    return [
+        CaseListItem(
+            case_id=r["case_id"],
+            allegation_type=r["allegation_type"],
+            status=r["status"],
+            created_at=r["created_at"],
+        )
+        for r in rows
+    ]
 
 
 def fetch_case_for_actor(

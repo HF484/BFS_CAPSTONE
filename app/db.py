@@ -101,6 +101,13 @@ CREATE TABLE IF NOT EXISTS investigations (
 CREATE INDEX IF NOT EXISTS idx_investigations_case
     ON investigations(case_id, status);
 
+CREATE TABLE IF NOT EXISTS comparisons (
+    comparison_id TEXT PRIMARY KEY,
+    case_id TEXT NOT NULL,
+    results_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS reviews (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     case_id TEXT NOT NULL,

@@ -144,7 +144,9 @@ class AdkRuntime:
 
     # -- tools ----------------------------------------------------------
 
-    def _tools(self, deps: InvestigationDeps, case: dict) -> list:
+    def _tools(
+        self, deps: InvestigationDeps, case: dict, review_gate: bool = True
+    ) -> list:
         conn, actor, registry, trace = (
             deps.conn, deps.actor, deps.registry, deps.trace,
         )
@@ -193,7 +195,13 @@ class AdkRuntime:
             tool_context.state["review_completed"] = True
             return {"status": "human_review_completed"}
 
-        tools.append(FunctionTool(request_human_review, require_confirmation=True))
+        # Gated runs pause on the tool-confirmation event; comparison
+        # runs (review_gate=False) execute it straight through so the
+        # agent finishes without ever pausing for a review.
+        tools.append(
+            FunctionTool(request_human_review,
+                         require_confirmation=review_gate)
+        )
         return tools
 
     # -- async internals --------------------------------------------------
@@ -215,17 +223,19 @@ class AdkRuntime:
         )
 
     async def _run_agent(
-        self, run_id: str, case: dict, deps: InvestigationDeps
+        self, run_id: str, case: dict, deps: InvestigationDeps,
+        review_gate: bool = True,
     ) -> tuple[Any | None, Any]:
         """Run the agent until the run ends. Returns (pending confirmation
         call, session) -- pending may be None if the agent never reached
-        the review gate even after one reprompt."""
+        the review gate even after one reprompt, or legitimately None in
+        comparison mode where the gate tool executes straight through."""
         async with DatabaseSessionService(get_adk_session_db_url()) as svc:
             agent = LlmAgent(
                 name="evidence_investigator",
                 model=self._agent_llm(deps, case),
                 instruction=_INSTRUCTION,
-                tools=self._tools(deps, case),
+                tools=self._tools(deps, case, review_gate),
             )
             app = App(name=APP_NAME, root_agent=agent)
             # Persist the case snapshot in session state so a resumed
@@ -252,7 +262,7 @@ class AdkRuntime:
                 "step", "agent_evidence_gathering",
                 (time.perf_counter() - start) * 1000,
             )
-            if pending is None:
+            if pending is None and review_gate:
                 # One reprompt: the review gate is mandatory.
                 deps.trace.record("step", "agent_gate_reprompt")
                 pending = await consume(types.Content(
@@ -356,7 +366,12 @@ class AdkRuntime:
         )
 
     def start(
-        self, run_id: str, case: dict, deps: InvestigationDeps
+        self,
+        run_id: str,
+        case: dict,
+        deps: InvestigationDeps,
+        *,
+        review_gate: bool = True,
     ) -> RuntimeStartOutcome:
         trace = deps.trace
         # Deterministic intake FIRST -- always runs, never a tool the
@@ -378,7 +393,7 @@ class AdkRuntime:
 
         try:
             pending, session = asyncio.run(
-                self._run_agent(run_id, case, deps)
+                self._run_agent(run_id, case, deps, review_gate)
             )
         except Exception:
             return self._degraded_result(
@@ -452,6 +467,19 @@ class AdkRuntime:
                      detail={"backend": deps.model.backend if deps.model else "none",
                              "warnings": result.narrative_warnings})
 
+        if not review_gate:
+            # comparison mode: report only -- no gate, no pause, no
+            # review record, no case status change (service-side).
+            result.status = "COMPARISON"
+            return RuntimeStartOutcome(
+                run_id=run_id, result=result,
+                interrupt_payload={
+                    "run_id": run_id, "case_id": case["case_id"],
+                    "mechanism": "comparison_no_gate",
+                    "human_review_required": True,
+                },
+                trace=deps.trace.events,
+            )
         if pending is not None:
             deps.trace.record("step", "human_review_gate")
             payload = {

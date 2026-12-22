@@ -56,6 +56,13 @@ class CaseOut(BaseModel):
     created_at: str
 
 
+class CaseListItem(BaseModel):
+    case_id: str
+    allegation_type: AllegationType
+    status: CaseStatus
+    created_at: str
+
+
 class PolicyCitation(BaseModel):
     doc_id: str
     version: str

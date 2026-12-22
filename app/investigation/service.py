@@ -14,7 +14,12 @@ from app.auth import Actor
 from app.genai.base import GenAIModel
 from app.genai.factory import ModelConfigError, get_model
 from app.investigation.langgraph_runtime import LangGraphRuntime
-from app.investigation.models import InvestigationResult, ReviewResumePayload
+from app.investigation.models import (
+    ComparisonOut,
+    InvestigationResult,
+    ReviewResumePayload,
+    RuntimeComparison,
+)
 from app.investigation.runtime import InvestigationDeps, InvestigationRuntime
 from app.services import audit, cases
 from app.services.reconciliation import EvidenceRegistry
@@ -261,6 +266,68 @@ def resume_after_review(
     _complete_investigation(
         conn, actor, row, payload, model, registry, model_injected, agent_llm
     )
+
+
+def compare_investigations(
+    conn: sqlite3.Connection,
+    actor: Actor,
+    case: sqlite3.Row,
+    model: GenAIModel | None = None,
+    registry: EvidenceRegistry | None = None,
+    model_injected: bool = False,
+    agent_llm=None,
+) -> ComparisonOut:
+    """Run both runtimes on the same case in comparison mode (no
+    human-review gate): no case status change, no interrupt, no review
+    record, no investigations row. The official investigation and review
+    flow is untouched -- compare is read-only analysis. Evidence access
+    stays audited per fetch (one evidence_accessed event per source per
+    runtime); one comparison_run event marks the comparison itself."""
+    resolved = model if model_injected else _resolve_model()
+    case_dict = {k: case[k] for k in case.keys()}
+    comparison_id = f"CMP-{uuid.uuid4().hex[:12]}"
+
+    halves: dict[str, RuntimeComparison] = {}
+    for name in ("langgraph", "adk"):
+        runtime = _runtime_for(name)
+        deps = _deps(conn, actor, resolved, registry, agent_llm)
+        outcome = runtime.start(
+            f"{comparison_id}-{name}", case_dict, deps, review_gate=False
+        )
+        trace = outcome.trace
+        halves[name] = RuntimeComparison(
+            runtime=name,
+            result=outcome.result,
+            steps=sum(1 for e in trace if e["kind"] == "step"),
+            tool_calls=sum(1 for e in trace if e["kind"] == "tool_call"),
+            model_calls=sum(1 for e in trace if e["kind"] == "model_call"),
+            total_latency_ms=round(
+                sum(e["latency_ms"] or 0 for e in trace), 2
+            ),
+            trace=trace,
+        )
+
+    created = _now()
+    out = ComparisonOut(
+        comparison_id=comparison_id,
+        case_id=case["case_id"],
+        langgraph=halves["langgraph"],
+        adk=halves["adk"],
+        created_at=created,
+    )
+    conn.execute(
+        "INSERT INTO comparisons (comparison_id, case_id, results_json, "
+        "created_at) VALUES (?, ?, ?, ?)",
+        (comparison_id, case["case_id"], out.model_dump_json(), created),
+    )
+    audit.record_event(
+        conn, case["case_id"], actor, "comparison_run",
+        {"comparison_id": comparison_id,
+         "priority_langgraph": halves["langgraph"].result.review_priority,
+         "priority_adk": halves["adk"].result.review_priority},
+    )
+    conn.commit()
+    return out
 
 
 def resume_investigation(
