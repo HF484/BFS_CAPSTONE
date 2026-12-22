@@ -1,0 +1,680 @@
+{
+  "meta": {
+    "generated_at": "2026-12-22T08:49:29.368362+00:00",
+    "wall_seconds": 22.84
+  },
+  "comparison": {
+    "comparison_id": "CMP-dfd555f981c5",
+    "case_id": "BFS-FRD-1001",
+    "langgraph": {
+      "runtime": "langgraph",
+      "result": {
+        "run_id": "CMP-dfd555f981c5-langgraph",
+        "case_id": "BFS-FRD-1001",
+        "runtime": "langgraph",
+        "backend": "gemini",
+        "intake_version": 1,
+        "checks": [
+          {
+            "claim_checked": "Customer says they did not make this payment: transaction record",
+            "verdict": "INFORMATIONAL",
+            "evidence": {
+              "txn_id": "TXN-98765",
+              "amount_minor": 4500000,
+              "currency": "INR",
+              "channel": "online_card",
+              "merchant": "Skyline Electronics Mumbai",
+              "txn_timestamp": "2026-12-14T19:42:11+05:30",
+              "status": "settled",
+              "location": "Mumbai"
+            },
+            "source_ids": [
+              "TXN-98765"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they were in Bengaluru: transaction location",
+            "verdict": "INFORMATIONAL",
+            "evidence": {
+              "txn_id": "TXN-98765",
+              "amount_minor": 4500000,
+              "currency": "INR",
+              "channel": "online_card",
+              "merchant": "Skyline Electronics Mumbai",
+              "txn_timestamp": "2026-12-14T19:42:11+05:30",
+              "status": "settled",
+              "location": "Mumbai"
+            },
+            "source_ids": [
+              "TXN-98765"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they did not make this payment: device recognition",
+            "verdict": "SUPPORTS",
+            "evidence": {
+              "device_id": "DEV-UNKNOWN-77",
+              "recognition": "unrecognized",
+              "auth_state": "not_confirmed",
+              "auth_method": "otp",
+              "last_login_at": "2026-12-14T19:40:02+05:30",
+              "txn_event_at": "2026-12-14T19:42:11+05:30"
+            },
+            "source_ids": [
+              "DEV-UNKNOWN-77"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they did not make this payment: authentication",
+            "verdict": "MISSING",
+            "evidence": {
+              "device_id": "DEV-UNKNOWN-77",
+              "recognition": "unrecognized",
+              "auth_state": "not_confirmed",
+              "auth_method": "otp",
+              "last_login_at": "2026-12-14T19:40:02+05:30",
+              "txn_event_at": "2026-12-14T19:42:11+05:30"
+            },
+            "source_ids": [
+              "DEV-UNKNOWN-77"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they did not make this payment: dispute history and prior confirmations",
+            "verdict": "INFORMATIONAL",
+            "evidence": {
+              "prior_dispute_count": 1,
+              "prior_dispute_ids": [
+                "BFS-FRD-0999"
+              ],
+              "verified_confirmation_count": 2,
+              "confirmed_txn_ids": [
+                "TXN-88001",
+                "TXN-88002"
+              ]
+            },
+            "source_ids": [
+              "CUST-1024"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they did not make this payment: duplicate transaction",
+            "verdict": "NOT_APPLICABLE",
+            "evidence": null,
+            "source_ids": [],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they did not make this payment: governing banking policy",
+            "verdict": "INFORMATIONAL",
+            "evidence": {
+              "doc_id": "POL-UNAUTH-001",
+              "title": "Unauthorized Payment Handling",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1",
+              "passage": "If a customer disputes a card payment as unauthorized, verify device recognition and authentication evidence. Where authentication was not confirmed, the claim remains consistent with the customer's statement pending analyst review.",
+              "retrieval_method": "rag",
+              "score": 0.6679084535786997
+            },
+            "source_ids": [
+              "POL-UNAUTH-001-C1"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          }
+        ],
+        "indicators": {
+          "location_mismatch": true,
+          "device_recognition": "unrecognized",
+          "auth_state": "not_confirmed",
+          "history_confirmation_of_txn": false,
+          "prompt_injection_suspected": false
+        },
+        "contradictions": [],
+        "missing_evidence": [
+          "Customer says they did not make this payment: authentication"
+        ],
+        "unavailable_evidence": [],
+        "policy_citations": [
+          {
+            "doc_id": "POL-UNAUTH-001",
+            "version": "1.2",
+            "section": "3.1",
+            "chunk_id": "POL-UNAUTH-001-C1"
+          }
+        ],
+        "evidence_ids": [
+          "TXN-98765",
+          "DEV-UNKNOWN-77",
+          "CUST-1024",
+          "POL-UNAUTH-001-C1"
+        ],
+        "review_priority": "HIGH",
+        "priority_reasons": [
+          "R1: transaction location differs from customer-reported location",
+          "R4: transaction device is unrecognized",
+          "R5: authentication failed or was never confirmed"
+        ],
+        "recommended_route": "EXPEDITED_HUMAN_REVIEW",
+        "narrative": "The customer states that they did not make the payment and that they were in Bengaluru, with the corresponding transaction details and location reflected in TXN-98765. Device recognition supports the customer's statement, showing an unrecognized device and missing authentication under DEV-UNKNOWN-77. Customer dispute history and prior confirmations are detailed in CUST-1024, and governing banking policy regarding unauthorized transactions is noted in POL-UNAUTH-001-C1.",
+        "narrative_warnings": [],
+        "human_review_required": true,
+        "status": "COMPARISON",
+        "decision": null,
+        "created_at": "2026-12-22T08:49:14.129988+00:00",
+        "completed_at": null
+      },
+      "steps": 6,
+      "tool_calls": 4,
+      "model_calls": 2,
+      "total_latency_ms": 8008.73,
+      "trace": [
+        {
+          "seq": 1,
+          "kind": "model_call",
+          "name": "intake_extraction",
+          "recorded_at": "2026-12-22T08:49:06.646921+00:00",
+          "latency_ms": null,
+          "detail": {
+            "backend": "gemini",
+            "unavailable": false
+          }
+        },
+        {
+          "seq": 2,
+          "kind": "step",
+          "name": "complaint_intake",
+          "recorded_at": "2026-12-22T08:49:06.646940+00:00",
+          "latency_ms": 4.74,
+          "detail": {}
+        },
+        {
+          "seq": 3,
+          "kind": "tool_call",
+          "name": "transaction",
+          "recorded_at": "2026-12-22T08:49:06.648449+00:00",
+          "latency_ms": 0.22,
+          "detail": {
+            "status": "FOUND",
+            "source_ids": [
+              "TXN-98765"
+            ]
+          }
+        },
+        {
+          "seq": 4,
+          "kind": "tool_call",
+          "name": "device",
+          "recorded_at": "2026-12-22T08:49:06.648544+00:00",
+          "latency_ms": 0.08,
+          "detail": {
+            "status": "FOUND",
+            "source_ids": [
+              "DEV-UNKNOWN-77"
+            ]
+          }
+        },
+        {
+          "seq": 5,
+          "kind": "step",
+          "name": "transaction_device_evidence",
+          "recorded_at": "2026-12-22T08:49:06.648554+00:00",
+          "latency_ms": 0.33,
+          "detail": {}
+        },
+        {
+          "seq": 6,
+          "kind": "tool_call",
+          "name": "customer_history",
+          "recorded_at": "2026-12-22T08:49:06.649817+00:00",
+          "latency_ms": 0.12,
+          "detail": {
+            "status": "FOUND",
+            "source_ids": [
+              "CUST-1024"
+            ]
+          }
+        },
+        {
+          "seq": 7,
+          "kind": "step",
+          "name": "risk_and_history",
+          "recorded_at": "2026-12-22T08:49:06.649830+00:00",
+          "latency_ms": 0.14,
+          "detail": {}
+        },
+        {
+          "seq": 8,
+          "kind": "tool_call",
+          "name": "policy",
+          "recorded_at": "2026-12-22T08:49:07.174798+00:00",
+          "latency_ms": 524.26,
+          "detail": {
+            "status": "FOUND",
+            "source_ids": [
+              "POL-UNAUTH-001-C1"
+            ]
+          }
+        },
+        {
+          "seq": 9,
+          "kind": "step",
+          "name": "policy_retrieval",
+          "recorded_at": "2026-12-22T08:49:07.174809+00:00",
+          "latency_ms": 524.28,
+          "detail": {}
+        },
+        {
+          "seq": 10,
+          "kind": "model_call",
+          "name": "narrative",
+          "recorded_at": "2026-12-22T08:49:14.130026+00:00",
+          "latency_ms": null,
+          "detail": {
+            "backend": "gemini",
+            "warnings": []
+          }
+        },
+        {
+          "seq": 11,
+          "kind": "step",
+          "name": "report_recommendation",
+          "recorded_at": "2026-12-22T08:49:14.130103+00:00",
+          "latency_ms": 6954.56,
+          "detail": {}
+        },
+        {
+          "seq": 12,
+          "kind": "step",
+          "name": "human_review_skipped_comparison",
+          "recorded_at": "2026-12-22T08:49:14.130796+00:00",
+          "latency_ms": null,
+          "detail": {}
+        }
+      ]
+    },
+    "adk": {
+      "runtime": "adk",
+      "result": {
+        "run_id": "CMP-dfd555f981c5-adk",
+        "case_id": "BFS-FRD-1001",
+        "runtime": "adk",
+        "backend": "gemini",
+        "intake_version": 1,
+        "checks": [
+          {
+            "claim_checked": "Customer says they did not make this payment: transaction record",
+            "verdict": "INFORMATIONAL",
+            "evidence": {
+              "txn_id": "TXN-98765",
+              "amount_minor": 4500000,
+              "currency": "INR",
+              "channel": "online_card",
+              "merchant": "Skyline Electronics Mumbai",
+              "txn_timestamp": "2026-12-14T19:42:11+05:30",
+              "status": "settled",
+              "location": "Mumbai"
+            },
+            "source_ids": [
+              "TXN-98765"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they were in Bengaluru: transaction location",
+            "verdict": "INFORMATIONAL",
+            "evidence": {
+              "txn_id": "TXN-98765",
+              "amount_minor": 4500000,
+              "currency": "INR",
+              "channel": "online_card",
+              "merchant": "Skyline Electronics Mumbai",
+              "txn_timestamp": "2026-12-14T19:42:11+05:30",
+              "status": "settled",
+              "location": "Mumbai"
+            },
+            "source_ids": [
+              "TXN-98765"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they did not make this payment: device recognition",
+            "verdict": "SUPPORTS",
+            "evidence": {
+              "device_id": "DEV-UNKNOWN-77",
+              "recognition": "unrecognized",
+              "auth_state": "not_confirmed",
+              "auth_method": "otp",
+              "last_login_at": "2026-12-14T19:40:02+05:30",
+              "txn_event_at": "2026-12-14T19:42:11+05:30"
+            },
+            "source_ids": [
+              "DEV-UNKNOWN-77"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they did not make this payment: authentication",
+            "verdict": "MISSING",
+            "evidence": {
+              "device_id": "DEV-UNKNOWN-77",
+              "recognition": "unrecognized",
+              "auth_state": "not_confirmed",
+              "auth_method": "otp",
+              "last_login_at": "2026-12-14T19:40:02+05:30",
+              "txn_event_at": "2026-12-14T19:42:11+05:30"
+            },
+            "source_ids": [
+              "DEV-UNKNOWN-77"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they did not make this payment: dispute history and prior confirmations",
+            "verdict": "INFORMATIONAL",
+            "evidence": {
+              "prior_dispute_count": 1,
+              "prior_dispute_ids": [
+                "BFS-FRD-0999"
+              ],
+              "verified_confirmation_count": 2,
+              "confirmed_txn_ids": [
+                "TXN-88001",
+                "TXN-88002"
+              ]
+            },
+            "source_ids": [
+              "CUST-1024"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they did not make this payment: duplicate transaction",
+            "verdict": "NOT_APPLICABLE",
+            "evidence": null,
+            "source_ids": [],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          },
+          {
+            "claim_checked": "Customer says they did not make this payment: governing banking policy",
+            "verdict": "INFORMATIONAL",
+            "evidence": {
+              "doc_id": "POL-UNAUTH-001",
+              "title": "Unauthorized Payment Handling",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1",
+              "passage": "If a customer disputes a card payment as unauthorized, verify device recognition and authentication evidence. Where authentication was not confirmed, the claim remains consistent with the customer's statement pending analyst review.",
+              "retrieval_method": "rag",
+              "score": 0.6679084535786997
+            },
+            "source_ids": [
+              "POL-UNAUTH-001-C1"
+            ],
+            "policy": {
+              "doc_id": "POL-UNAUTH-001",
+              "version": "1.2",
+              "section": "3.1",
+              "chunk_id": "POL-UNAUTH-001-C1"
+            }
+          }
+        ],
+        "indicators": {
+          "location_mismatch": true,
+          "device_recognition": "unrecognized",
+          "auth_state": "not_confirmed",
+          "history_confirmation_of_txn": false,
+          "prompt_injection_suspected": false
+        },
+        "contradictions": [],
+        "missing_evidence": [
+          "Customer says they did not make this payment: authentication"
+        ],
+        "unavailable_evidence": [],
+        "policy_citations": [
+          {
+            "doc_id": "POL-UNAUTH-001",
+            "version": "1.2",
+            "section": "3.1",
+            "chunk_id": "POL-UNAUTH-001-C1"
+          }
+        ],
+        "evidence_ids": [
+          "TXN-98765",
+          "DEV-UNKNOWN-77",
+          "CUST-1024",
+          "POL-UNAUTH-001-C1"
+        ],
+        "review_priority": "HIGH",
+        "priority_reasons": [
+          "R1: transaction location differs from customer-reported location",
+          "R4: transaction device is unrecognized",
+          "R5: authentication failed or was never confirmed"
+        ],
+        "recommended_route": "EXPEDITED_HUMAN_REVIEW",
+        "narrative": "In this case, the customer disputes a transaction as unauthorized, with the transaction record and location information detailed under TXN-98765. Evidence from DEV-UNKNOWN-77 supports the claim by identifying an unrecognized device and indicates that authentication was missing. The customer's dispute history and prior confirmations are provided in CUST-1024, and governing banking policy POL-UNAUTH-001-C1 outlines the applicable review standards.",
+        "narrative_warnings": [],
+        "human_review_required": true,
+        "status": "COMPARISON",
+        "decision": null,
+        "created_at": "2026-12-22T08:49:29.359304+00:00",
+        "completed_at": null
+      },
+      "steps": 3,
+      "tool_calls": 4,
+      "model_calls": 5,
+      "total_latency_ms": 21577.17,
+      "trace": [
+        {
+          "seq": 1,
+          "kind": "step",
+          "name": "complaint_intake",
+          "recorded_at": "2026-12-22T08:49:15.297075+00:00",
+          "latency_ms": 0.18,
+          "detail": {
+            "intake_version": 1,
+            "unavailable": false
+          }
+        },
+        {
+          "seq": 2,
+          "kind": "model_call",
+          "name": "intake_extraction",
+          "recorded_at": "2026-12-22T08:49:15.297101+00:00",
+          "latency_ms": null,
+          "detail": {
+            "backend": "gemini",
+            "unavailable": false
+          }
+        },
+        {
+          "seq": 3,
+          "kind": "tool_call",
+          "name": "get_transaction_evidence",
+          "recorded_at": "2026-12-22T08:49:18.622760+00:00",
+          "latency_ms": 0.16,
+          "detail": {
+            "status": "FOUND",
+            "source_ids": [
+              "TXN-98765"
+            ],
+            "backfilled": false
+          }
+        },
+        {
+          "seq": 4,
+          "kind": "tool_call",
+          "name": "get_device_evidence",
+          "recorded_at": "2026-12-22T08:49:18.627130+00:00",
+          "latency_ms": 0.17,
+          "detail": {
+            "status": "FOUND",
+            "source_ids": [
+              "DEV-UNKNOWN-77"
+            ],
+            "backfilled": false
+          }
+        },
+        {
+          "seq": 5,
+          "kind": "tool_call",
+          "name": "get_customer_history",
+          "recorded_at": "2026-12-22T08:49:18.627655+00:00",
+          "latency_ms": 0.09,
+          "detail": {
+            "status": "FOUND",
+            "source_ids": [
+              "CUST-1024"
+            ],
+            "backfilled": false
+          }
+        },
+        {
+          "seq": 6,
+          "kind": "tool_call",
+          "name": "get_bank_policy",
+          "recorded_at": "2026-12-22T08:49:19.163825+00:00",
+          "latency_ms": 535.71,
+          "detail": {
+            "status": "FOUND",
+            "source_ids": [
+              "POL-UNAUTH-001-C1"
+            ],
+            "backfilled": false
+          }
+        },
+        {
+          "seq": 7,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T08:49:19.191607+00:00",
+          "latency_ms": 3072.48,
+          "detail": {
+            "model": "gemini-3.8-flash"
+          }
+        },
+        {
+          "seq": 8,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T08:49:21.294545+00:00",
+          "latency_ms": 2099.92,
+          "detail": {
+            "model": "gemini-3.8-flash"
+          }
+        },
+        {
+          "seq": 9,
+          "kind": "model_call",
+          "name": "agent_model",
+          "recorded_at": "2026-12-22T08:49:23.252571+00:00",
+          "latency_ms": 1956.02,
+          "detail": {
+            "model": "gemini-3.8-flash"
+          }
+        },
+        {
+          "seq": 10,
+          "kind": "step",
+          "name": "agent_evidence_gathering",
+          "recorded_at": "2026-12-22T08:49:23.253449+00:00",
+          "latency_ms": 7814.6,
+          "detail": {}
+        },
+        {
+          "seq": 11,
+          "kind": "step",
+          "name": "report_recommendation",
+          "recorded_at": "2026-12-22T08:49:29.359363+00:00",
+          "latency_ms": 6097.84,
+          "detail": {
+            "warnings": []
+          }
+        },
+        {
+          "seq": 12,
+          "kind": "model_call",
+          "name": "narrative",
+          "recorded_at": "2026-12-22T08:49:29.359377+00:00",
+          "latency_ms": null,
+          "detail": {
+            "backend": "gemini",
+            "warnings": []
+          }
+        }
+      ]
+    },
+    "created_at": "2026-12-22T08:49:29.359473+00:00"
+  }
+}

@@ -1,0 +1,306 @@
+{
+  "meta": {
+    "generated_at": "2026-12-22T08:49:06.530736+00:00",
+    "runtime": "langgraph",
+    "case_id": "BFS-FRD-1003",
+    "run_id": "INV-de5801ff0ba9",
+    "backend": "gemini",
+    "wall_seconds": 10.0,
+    "steps": 6,
+    "tool_calls": 4,
+    "model_calls": 2,
+    "trace_latency_ms": 10426.03
+  },
+  "result": {
+    "run_id": "INV-de5801ff0ba9",
+    "case_id": "BFS-FRD-1003",
+    "runtime": "langgraph",
+    "backend": "gemini",
+    "intake_version": 1,
+    "checks": [
+      {
+        "claim_checked": "Customer says they do not recognise this transfer: transaction record",
+        "verdict": "INFORMATIONAL",
+        "evidence": {
+          "txn_id": "TXN-77009",
+          "amount_minor": 875000,
+          "currency": "INR",
+          "channel": "netbanking",
+          "merchant": "Beneficiary R. Patel",
+          "txn_timestamp": "2026-12-16T22:03:55+05:30",
+          "status": "settled",
+          "location": "Delhi"
+        },
+        "source_ids": [
+          "TXN-77009"
+        ],
+        "policy": {
+          "doc_id": "POL-SUSP-003",
+          "version": "2.1",
+          "section": "5.1",
+          "chunk_id": "POL-SUSP-003-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they were in Delhi: transaction location",
+        "verdict": "INFORMATIONAL",
+        "evidence": {
+          "txn_id": "TXN-77009",
+          "amount_minor": 875000,
+          "currency": "INR",
+          "channel": "netbanking",
+          "merchant": "Beneficiary R. Patel",
+          "txn_timestamp": "2026-12-16T22:03:55+05:30",
+          "status": "settled",
+          "location": "Delhi"
+        },
+        "source_ids": [
+          "TXN-77009"
+        ],
+        "policy": {
+          "doc_id": "POL-SUSP-003",
+          "version": "2.1",
+          "section": "5.1",
+          "chunk_id": "POL-SUSP-003-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they do not recognise this transfer: device recognition",
+        "verdict": "MISSING",
+        "evidence": null,
+        "source_ids": [],
+        "policy": {
+          "doc_id": "POL-SUSP-003",
+          "version": "2.1",
+          "section": "5.1",
+          "chunk_id": "POL-SUSP-003-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they do not recognise this transfer: authentication",
+        "verdict": "MISSING",
+        "evidence": null,
+        "source_ids": [],
+        "policy": {
+          "doc_id": "POL-SUSP-003",
+          "version": "2.1",
+          "section": "5.1",
+          "chunk_id": "POL-SUSP-003-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they do not recognise this transfer: dispute history and prior confirmations",
+        "verdict": "MISSING",
+        "evidence": null,
+        "source_ids": [],
+        "policy": {
+          "doc_id": "POL-SUSP-003",
+          "version": "2.1",
+          "section": "5.1",
+          "chunk_id": "POL-SUSP-003-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they do not recognise this transfer: duplicate transaction",
+        "verdict": "NOT_APPLICABLE",
+        "evidence": null,
+        "source_ids": [],
+        "policy": {
+          "doc_id": "POL-SUSP-003",
+          "version": "2.1",
+          "section": "5.1",
+          "chunk_id": "POL-SUSP-003-C1"
+        }
+      },
+      {
+        "claim_checked": "Customer says they do not recognise this transfer: governing banking policy",
+        "verdict": "INFORMATIONAL",
+        "evidence": {
+          "doc_id": "POL-SUSP-003",
+          "title": "Suspicious Transfer Handling",
+          "version": "2.1",
+          "section": "5.1",
+          "chunk_id": "POL-SUSP-003-C1",
+          "passage": "A transfer flagged as suspicious by the customer should be checked against the recorded beneficiary, channel, location and device evidence before escalation.",
+          "retrieval_method": "rag",
+          "score": 0.6983332628476088
+        },
+        "source_ids": [
+          "POL-SUSP-003-C1"
+        ],
+        "policy": {
+          "doc_id": "POL-SUSP-003",
+          "version": "2.1",
+          "section": "5.1",
+          "chunk_id": "POL-SUSP-003-C1"
+        }
+      }
+    ],
+    "indicators": {
+      "location_mismatch": false,
+      "device_recognition": null,
+      "auth_state": null,
+      "history_confirmation_of_txn": false,
+      "prompt_injection_suspected": false
+    },
+    "contradictions": [],
+    "missing_evidence": [
+      "Customer says they do not recognise this transfer: device recognition",
+      "Customer says they do not recognise this transfer: authentication",
+      "Customer says they do not recognise this transfer: dispute history and prior confirmations"
+    ],
+    "unavailable_evidence": [],
+    "policy_citations": [
+      {
+        "doc_id": "POL-SUSP-003",
+        "version": "2.1",
+        "section": "5.1",
+        "chunk_id": "POL-SUSP-003-C1"
+      }
+    ],
+    "evidence_ids": [
+      "TXN-77009",
+      "POL-SUSP-003-C1"
+    ],
+    "review_priority": "MEDIUM",
+    "priority_reasons": [
+      "R6: evidence is missing for part of the complaint"
+    ],
+    "recommended_route": "STANDARD_HUMAN_REVIEW",
+    "narrative": "In this case, the customer reported that they do not recognise the transfer and stated that they were in Delhi, according to transaction record TXN-77009. The matter is subject to governing banking policy POL-SUSP-003-C1, while information regarding device recognition, authentication, and dispute history remains missing, and duplicate transaction checks are not applicable.",
+    "narrative_warnings": [],
+    "human_review_required": true,
+    "status": "AWAITING_HUMAN_REVIEW",
+    "decision": null,
+    "created_at": "2026-12-22T08:49:06.498465+00:00",
+    "completed_at": null
+  },
+  "interrupt": {
+    "case_id": "BFS-FRD-1003",
+    "run_id": "INV-de5801ff0ba9",
+    "review_priority": "MEDIUM",
+    "recommended_route": "STANDARD_HUMAN_REVIEW",
+    "human_review_required": true,
+    "message": "Investigation report ready; analyst approve/reject decision required via the case review endpoint."
+  },
+  "trace": [
+    {
+      "seq": 1,
+      "kind": "model_call",
+      "name": "intake_extraction",
+      "recorded_at": "2026-12-22T08:49:01.312384+00:00",
+      "latency_ms": null,
+      "detail": {
+        "backend": "gemini",
+        "unavailable": false
+      }
+    },
+    {
+      "seq": 2,
+      "kind": "step",
+      "name": "complaint_intake",
+      "recorded_at": "2026-12-22T08:49:01.312403+00:00",
+      "latency_ms": 4681.06,
+      "detail": {}
+    },
+    {
+      "seq": 3,
+      "kind": "tool_call",
+      "name": "transaction",
+      "recorded_at": "2026-12-22T08:49:01.313599+00:00",
+      "latency_ms": 0.37,
+      "detail": {
+        "status": "FOUND",
+        "source_ids": [
+          "TXN-77009"
+        ]
+      }
+    },
+    {
+      "seq": 4,
+      "kind": "tool_call",
+      "name": "device",
+      "recorded_at": "2026-12-22T08:49:01.313697+00:00",
+      "latency_ms": 0.08,
+      "detail": {
+        "status": "NOT_FOUND",
+        "source_ids": []
+      }
+    },
+    {
+      "seq": 5,
+      "kind": "step",
+      "name": "transaction_device_evidence",
+      "recorded_at": "2026-12-22T08:49:01.313707+00:00",
+      "latency_ms": 0.49,
+      "detail": {}
+    },
+    {
+      "seq": 6,
+      "kind": "tool_call",
+      "name": "customer_history",
+      "recorded_at": "2026-12-22T08:49:01.314650+00:00",
+      "latency_ms": 0.08,
+      "detail": {
+        "status": "NOT_FOUND",
+        "source_ids": []
+      }
+    },
+    {
+      "seq": 7,
+      "kind": "step",
+      "name": "risk_and_history",
+      "recorded_at": "2026-12-22T08:49:01.314662+00:00",
+      "latency_ms": 0.1,
+      "detail": {}
+    },
+    {
+      "seq": 8,
+      "kind": "tool_call",
+      "name": "policy",
+      "recorded_at": "2026-12-22T08:49:01.877168+00:00",
+      "latency_ms": 561.61,
+      "detail": {
+        "status": "FOUND",
+        "source_ids": [
+          "POL-SUSP-003-C1"
+        ]
+      }
+    },
+    {
+      "seq": 9,
+      "kind": "step",
+      "name": "policy_retrieval",
+      "recorded_at": "2026-12-22T08:49:01.877180+00:00",
+      "latency_ms": 561.62,
+      "detail": {}
+    },
+    {
+      "seq": 10,
+      "kind": "model_call",
+      "name": "narrative",
+      "recorded_at": "2026-12-22T08:49:06.498503+00:00",
+      "latency_ms": null,
+      "detail": {
+        "backend": "gemini",
+        "warnings": []
+      }
+    },
+    {
+      "seq": 11,
+      "kind": "step",
+      "name": "report_recommendation",
+      "recorded_at": "2026-12-22T08:49:06.498570+00:00",
+      "latency_ms": 4620.62,
+      "detail": {}
+    },
+    {
+      "seq": 12,
+      "kind": "step",
+      "name": "human_review_interrupt",
+      "recorded_at": "2026-12-22T08:49:06.499236+00:00",
+      "latency_ms": null,
+      "detail": {}
+    }
+  ]
+}
